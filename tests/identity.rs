@@ -776,3 +776,99 @@ fn unheld_keys_are_fresh_public_keys() {
     assert_ne!(a, b);
     assert!(ed25519_dalek::VerifyingKey::from_bytes(&a).is_ok());
 }
+
+/// The `0xF001` certificate's golden vector (§ 6.19): seed and device secret
+/// `00..1f` on the vector server (§ 6.2's `account_pub` and `device_pub`), the
+/// public key of RFC 8032 § 7.1 TEST 1 as the MLS signature key, and an
+/// expiry. Client and server implementations pin to the signed bytes and the
+/// signature (Ed25519 signing is deterministic, RFC 8032).
+const MLS_PUB: &str = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+const MLS_EXPIRES_AT: u64 = 1_807_776_000;
+const MLS_CERT_BYTES: &str = "7961707374612f6d6c732d63726564656e7469616c2f76310061356a79356f706d7378677263736e3232627576787a6d357169120224b63eda1adfea27dcf54ec77523b9112693248cd393f76e196741d83455f79e984d99dac8855b8134d801aceafd48c884bba3f29e98d907af5142d92af4d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a000000006bc07900";
+const MLS_CERT_SIGNATURE: &str = "5b9c9402327190cbf64561f79484d97dfcb842e5a4558a8ab8feb05f424d0af296ac5b5eae1dc9f5f26f72bbe0055fa3e854900b18157088be4dd81240e81b09";
+
+#[test]
+fn the_mls_credential_certificate() {
+    let sid = server_id();
+    let account = vector_seed().account_key(&sid).public();
+    let device_key = DeviceSecret::from_bytes(vector_seed().as_bytes()).device_key(&sid);
+    let device_pub = device_key.public();
+    let mls_pub = PublicKey::from_slice(&unhex(MLS_PUB)).unwrap();
+    let cert = MlsCredentialCert {
+        server_id: &sid,
+        account_pub: &account,
+        device_pub: &device_pub,
+        mls_signature_pub: &mls_pub,
+        expires_at: MLS_EXPIRES_AT,
+    };
+
+    // The layout of § 6.19, field by field.
+    let bytes = cert.to_bytes();
+    assert_eq!(bytes.len(), 25 + 26 + 3 * 32 + 8);
+    assert_eq!(&bytes[..25], b"yapsta/mls-credential/v1\0");
+    assert_eq!(&bytes[25..51], VECTOR_SERVER_ID.as_bytes());
+    assert_eq!(&bytes[51..83], &account.to_bytes());
+    assert_eq!(&bytes[83..115], &device_pub.to_bytes());
+    assert_eq!(&bytes[115..147], &mls_pub.to_bytes());
+    assert_eq!(&bytes[147..], &MLS_EXPIRES_AT.to_be_bytes());
+    assert_eq!(hex(&bytes), MLS_CERT_BYTES);
+
+    // The method signs exactly those bytes with the device key, and the
+    // signature matches the golden one and a hand-derived device key's.
+    let signature = device_key.sign_mls_credential(&sid, &account, &mls_pub, MLS_EXPIRES_AT);
+    assert_eq!(hex(&signature), MLS_CERT_SIGNATURE);
+    {
+        use ed25519_dalek::Signer;
+        let by_hand = hand_derived(b"yapsta/device/v1", vector_seed().as_bytes());
+        assert_eq!(by_hand.sign(&unhex(MLS_CERT_BYTES)).to_bytes(), signature);
+    }
+    assert_eq!(cert.verify(&signature), Ok(()));
+    assert_eq!(cert.verify(&unhex(MLS_CERT_SIGNATURE)), Ok(()));
+
+    // Any other server, account, device, MLS key or expiry: it no longer fits.
+    let other_sid = ServerId::from_spki(b"elsewhere");
+    let other_account = Seed::from_bytes(&[3; 32]).account_key(&sid).public();
+    let other_device = DeviceSecret::from_bytes(&[2; 32]).device_key(&sid).public();
+    for changed in [
+        MlsCredentialCert {
+            server_id: &other_sid,
+            ..cert
+        },
+        MlsCredentialCert {
+            account_pub: &other_account,
+            ..cert
+        },
+        MlsCredentialCert {
+            device_pub: &other_device,
+            ..cert
+        },
+        MlsCredentialCert {
+            mls_signature_pub: &other_device,
+            ..cert
+        },
+        MlsCredentialCert {
+            expires_at: MLS_EXPIRES_AT + 1,
+            ..cert
+        },
+    ] {
+        assert_eq!(changed.verify(&signature), Err(IdentityError::BadSignature));
+    }
+    let mut flipped = signature;
+    flipped[10] ^= 1;
+    assert_eq!(cert.verify(&flipped), Err(IdentityError::BadSignature));
+
+    // An `Auth` signature by the same device never passes as a certificate.
+    let auth_signature = device_key
+        .sign_auth(&AuthTranscript {
+            server_id: &sid,
+            challenge: &[0xc1; 32],
+            exporter: &[0xe2; 32],
+            account_pub: &account,
+            device_pub: &device_pub,
+        })
+        .unwrap();
+    assert_eq!(
+        cert.verify(&auth_signature),
+        Err(IdentityError::BadSignature)
+    );
+}

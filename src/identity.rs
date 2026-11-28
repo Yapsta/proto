@@ -28,6 +28,7 @@ const DEVICE_LIST_PREFIX: &[u8] = b"yapsta/device-list/v1\0";
 const AUTH_PREFIX: &[u8] = b"yapsta/auth/v1\0";
 const BOT_SALT: &[u8] = b"yapsta/bot/v1";
 const BOT_AUTH_PREFIX: &[u8] = b"yapsta/bot-auth/v1\0";
+const MLS_CREDENTIAL_PREFIX: &[u8] = b"yapsta/mls-credential/v1\0";
 /// A bot seed's text form: 32 bytes as unpadded base32 (§ 6.15).
 pub const BOT_SEED_TEXT_LEN: usize = 52;
 const SERVER_ID_LEN: usize = 26;
@@ -264,6 +265,28 @@ impl DeviceKey {
         }
         Ok(self.0.sign(&transcript.to_bytes()).to_bytes())
     }
+
+    /// Signs the certificate of this device's MLS signature key `mls_pub`
+    /// on `server_id` (§ 6.19): the signature in the `0xF001` LeafNode
+    /// extension, over [`MlsCredentialCert::to_bytes`] with this key as
+    /// `device_pub`. `expires_at` (unix seconds) should be at most the
+    /// device-list entry's own; the crate keeps no clock and does not check.
+    pub fn sign_mls_credential(
+        &self,
+        server_id: &ServerId,
+        account_pub: &PublicKey,
+        mls_pub: &PublicKey,
+        expires_at: u64,
+    ) -> [u8; 64] {
+        let cert = MlsCredentialCert {
+            server_id,
+            account_pub,
+            device_pub: &self.public(),
+            mls_signature_pub: mls_pub,
+            expires_at,
+        };
+        self.0.sign(&cert.to_bytes()).to_bytes()
+    }
 }
 
 impl fmt::Debug for DeviceKey {
@@ -497,6 +520,45 @@ impl fmt::Debug for AuthTranscript<'_> {
             .field("account_pub", account_pub)
             .field("device_pub", device_pub)
             .finish()
+    }
+}
+
+/// What a device key certifies about its MLS signature key (§ 6.19): the
+/// bytes signed for the `0xF001` LeafNode extension. Every field but
+/// `expires_at` has a fixed length, and it comes last as a u64, so the
+/// concatenation after the domain prefix is unambiguous.
+#[derive(Debug, Clone, Copy)]
+pub struct MlsCredentialCert<'a> {
+    pub server_id: &'a ServerId,
+    pub account_pub: &'a PublicKey,
+    /// The device key that signs.
+    pub device_pub: &'a PublicKey,
+    /// The device's MLS signature key on this instance (Ed25519, ciphersuite
+    /// `0x0001`).
+    pub mls_signature_pub: &'a PublicKey,
+    /// Unix seconds.
+    pub expires_at: u64,
+}
+
+impl MlsCredentialCert<'_> {
+    /// The signed bytes: `yapsta/mls-credential/v1 0x00 ‖ server_id ‖
+    /// account_pub ‖ device_pub ‖ mls_signature_pub ‖ expires_at` (u64
+    /// big-endian).
+    pub fn to_bytes(&self) -> Vec<u8> {
+        [
+            MLS_CREDENTIAL_PREFIX,
+            self.server_id.as_bytes(),
+            self.account_pub.0.as_bytes(),
+            self.device_pub.0.as_bytes(),
+            self.mls_signature_pub.0.as_bytes(),
+            &self.expires_at.to_be_bytes(),
+        ]
+        .concat()
+    }
+
+    /// `verify_strict` of the device key's `signature` over this certificate.
+    pub fn verify(&self, signature: &[u8]) -> Result<(), IdentityError> {
+        self.device_pub.verify(&self.to_bytes(), signature)
     }
 }
 

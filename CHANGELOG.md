@@ -8,6 +8,18 @@ other release (README.md, Versioning).
 
 ## [Unreleased]
 
+### Added
+
+- `DeviceKey::sign_mls_credential(server_id, account_pub, mls_pub,
+  expires_at)`: signs the certificate of a device's MLS signature key, the
+  signature in the `0xF001` LeafNode extension (PROTOCOL.md § 6.19), with the
+  device key, so a client no longer re-derives that key itself.
+  `MlsCredentialCert` gives the signed bytes (`to_bytes`) and checks a
+  certificate with `verify_strict` (`verify`). No wire change.
+- Golden vectors for the `0xF001` certificate in `tests/identity.rs`: fixed
+  seed, device secret, MLS key and expiry, the exact signed bytes and the
+  signature, checked against an independently derived device key.
+
 ## [1.11.3] - 2026-11-28
 
 ### Added
