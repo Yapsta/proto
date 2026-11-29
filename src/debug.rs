@@ -289,6 +289,7 @@ redacting_debug!(Space {
     join_policy: policy,
     open_join_role_ids,
     dm_mode: dm_mode,
+    dm_retention_days,
 });
 redacting_debug!(Channel {
     id,

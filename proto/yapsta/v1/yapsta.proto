@@ -463,6 +463,10 @@ message Space {
   // Minor 11 (§ 6.17, "DM modes"), in both forms. Set by the server's
   // admin, never by a command.
   DmMode dm_mode = 15;
+  // Minor 11 (§ 6.17, "DM retention"), in both forms: how many days the
+  // server keeps DM messages; 0 = forever. Absent from a server that does
+  // not say. Server configuration, never set by a command.
+  optional uint32 dm_retention_days = 16;
 }
 
 // M5 (§ 6.11): how a space is run; clients lay themselves out by it.
