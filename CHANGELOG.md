@@ -19,6 +19,29 @@ other release (README.md, Versioning).
 - Golden vectors for the `0xF001` certificate in `tests/identity.rs`: fixed
   seed, device secret, MLS key and expiry, the exact signed bytes and the
   signature, checked against an independently derived device key.
+- `frame::decoded_bound_within(body, max)`: `decoded_bound` held to a
+  limit. At or under `max` it returns the same bound; over it, the walk
+  stops as soon as the bound so far passes `max` and returns `TooLarge` with
+  `len` a lower bound on the frame's bound, so refusing a frame costs only
+  the walk up to that point. No wire change.
+- `FrameCodec::last_decoded_bound()`: the `decoded_bound` of the frame the
+  last successful decode returned, so a receiver that charges memory by the
+  bound need not walk the frame again.
+- `FrameCodec::take_refused_decoded()`: whether a frame was refused for its
+  decoded size (not its length prefix); clears the mark, as
+  `take_refused_server_body` does.
+
+### Changed
+
+- `FrameCodec::decode` checks the decoded size with `decoded_bound_within`.
+  A frame over the decoded limit is refused once the walk shows it, so a
+  frame that is also malformed further on is now `TooLarge`, not `Invalid`,
+  and the `TooLarge` error's `len` is a lower bound on the frame's bound, no
+  longer the bound itself. Frames under the limit decode as before.
+- The bound walk returns at once for an empty nested message: an empty
+  repeated entry no longer costs a pass over its message's fields, and a
+  MiB of them is walked whole about a fifth faster. The bound is the same
+  for every frame.
 
 ## [1.11.3] - 2026-11-28
 

@@ -5,7 +5,9 @@
 use bytes::{BufMut, BytesMut};
 use prost::Message;
 use tokio_util::codec::{Decoder, Encoder};
-use yapsta_proto::frame::{FrameCodec, FrameError, decoded_bound, repeated_entries};
+use yapsta_proto::frame::{
+    FrameCodec, FrameError, decoded_bound, decoded_bound_within, repeated_entries,
+};
 use yapsta_proto::v1::{CommandOption, Envelope, SlashCommand, command, envelope::Body};
 use yapsta_proto::{
     MAX_CONTROL_DECODED, MAX_CONTROL_FRAME, MAX_REQUEST_DECODED, MAX_REQUEST_FRAME,
@@ -323,4 +325,212 @@ fn a_codec_holds_the_decoded_limit_it_is_given() {
         Some(ping),
         "a frame with no heap fits a zero limit"
     );
+}
+
+/// The golden frames' bodies.
+fn golden() -> impl Iterator<Item = (&'static str, Vec<u8>)> {
+    GOLDEN.lines().filter(|l| !l.is_empty()).map(|line| {
+        let (name, hex) = line.split_once(' ').unwrap();
+        let body = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        (name, body)
+    })
+}
+
+/// `decoded_bound_within` at the bound is that bound; one under it is
+/// `TOO_LARGE`, with a `len` over the limit and never over the bound.
+fn within_agrees(name: &str, body: &[u8]) {
+    let bound = decoded_bound(body).unwrap_or_else(|e| panic!("{name}: {e}"));
+    assert_eq!(
+        decoded_bound_within(body, bound).unwrap(),
+        bound,
+        "{name}: at the bound"
+    );
+    assert_eq!(decoded_bound_within(body, usize::MAX).unwrap(), bound);
+    if bound > 0 {
+        match decoded_bound_within(body, bound - 1) {
+            Err(FrameError::TooLarge { len, max }) => {
+                assert_eq!(max, bound - 1, "{name}");
+                assert!(len > max as u64 && len <= bound as u64, "{name}: {len}");
+            }
+            other => panic!("{name}: under the bound, {other:?}"),
+        }
+    }
+}
+
+/// Every frame the tests above build, and every golden frame: the bound
+/// held to a limit is the bound itself, and is refused one byte under it.
+#[test]
+fn the_bound_within_a_limit_is_the_bound() {
+    let mut run = Vec::new();
+    for i in 0..64i64 {
+        prost::encoding::encode_varint(if i % 2 == 0 { 1 } else { i32::MIN as u64 }, &mut run);
+    }
+    let frames = [
+        ("commands, restricted", empty_commands(MAX_RESTRICTED_FRAME)),
+        ("commands, control", empty_commands(MAX_CONTROL_FRAME)),
+        ("options, control", empty_options(MAX_CONTROL_FRAME)),
+        ("members, control", empty_members(MAX_CONTROL_FRAME)),
+        ("members, request", empty_members(MAX_REQUEST_FRAME)),
+        (
+            "blob",
+            field(17, &field(2, &field(3, &vec![7u8; MAX_REQUEST_FRAME - 64]))),
+        ),
+        ("commands, 4 KiB", empty_commands(4096)),
+        (
+            "two registrations",
+            [
+                field(14, &field(63, &empties(1, 3))),
+                field(14, &field(63, &empties(1, 4))),
+            ]
+            .concat(),
+        ),
+        (
+            "options in two commands",
+            field(
+                14,
+                &field(
+                    63,
+                    &[field(1, &empties(3, 2)), field(1, &empties(3, 5))].concat(),
+                ),
+            ),
+        ),
+        ("packed capabilities", field(5, &field(3, &run))),
+        ("unknown field", field(99, &[0; 1000])),
+    ];
+    for (name, body) in &frames {
+        within_agrees(name, body);
+    }
+    for (name, body) in golden() {
+        within_agrees(name, &body);
+    }
+    // Random bytes that decode.
+    let mut state = 0x2545_f491_4f6c_dd1d_u64;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    for _ in 0..20_000 {
+        let len = (next() % 64) as usize;
+        let bytes: Vec<u8> = (0..len).map(|_| next() as u8).collect();
+        if Envelope::decode(bytes.as_slice()).is_ok() {
+            within_agrees("random", &bytes);
+        }
+    }
+}
+
+/// An empty nested message holds nothing, whatever its fields.
+#[test]
+fn an_empty_nested_message_is_bound_at_zero() {
+    // An empty `Snapshot` (13), `Command` (14) and `RegisterCommands` (63).
+    assert_eq!(decoded_bound(&field(13, &[])).unwrap(), 0);
+    assert_eq!(decoded_bound(&field(14, &[])).unwrap(), 0);
+    assert_eq!(decoded_bound(&field(14, &field(63, &[]))).unwrap(), 0);
+    assert_eq!(decoded_bound_within(&field(13, &[]), 0).unwrap(), 0);
+    // Two empty commands: only their `Vec`.
+    assert_eq!(
+        decoded_bound(&field(14, &field(63, &empties(1, 2)))).unwrap(),
+        8 * size_of::<SlashCommand>()
+    );
+}
+
+/// The walk stops once the bound so far is over the limit, a packed run
+/// counting towards it as repeated messages do: bytes after that point are
+/// not read, so a frame malformed past it is `TOO_LARGE`, not `INVALID`.
+#[test]
+fn the_walk_stops_once_over_the_limit() {
+    // A run of the same field cut off after it, inside the same message:
+    // malformed, but only once the walk reads that far.
+    let cut = |tag: u32| [(tag << 3) as u8 | 2, 0x05, 0x00];
+    // `Auth.capabilities` (5 → 3), packed: 64 enum values, each at least
+    // twice 4 bytes once decoded.
+    let run = field(3, &[1u8; 64]);
+    let packed = field(5, &[run, cut(3).to_vec()].concat());
+    // `RegisterCommands.commands` (14 → 63 → 1), 64 empty commands.
+    let commands = field(14, &field(63, &[empties(1, 64), cut(1).to_vec()].concat()));
+    let floors = [
+        (&packed, 64 * 2 * 4),
+        (&commands, 64 * 2 * size_of::<SlashCommand>()),
+    ];
+    for (body, floor) in floors {
+        assert!(matches!(decoded_bound(body), Err(FrameError::Invalid)));
+        assert!(matches!(
+            decoded_bound_within(body, usize::MAX),
+            Err(FrameError::Invalid)
+        ));
+        match decoded_bound_within(body, floor - 1) {
+            Err(FrameError::TooLarge { len, max }) => {
+                assert_eq!(max, floor - 1);
+                assert_eq!(len, floor as u64, "the bound so far");
+            }
+            other => panic!("{other:?}"),
+        }
+        // At the floor, the walk reaches the tail.
+        assert!(matches!(
+            decoded_bound_within(body, floor),
+            Err(FrameError::Invalid)
+        ));
+        // The codec refuses it the same way.
+        let mut codec = FrameCodec::control().with_decoded_limit(floor - 1);
+        assert!(matches!(
+            codec.decode(&mut frame(body)),
+            Err(FrameError::TooLarge { .. })
+        ));
+        assert!(codec.take_refused_decoded());
+    }
+}
+
+/// After a decode, the codec holds the frame's bound, so a receiver need
+/// not walk it again; a refused frame leaves it as it was.
+#[test]
+fn the_codec_keeps_the_last_decoded_bound() {
+    let mut codec = FrameCodec::control();
+    assert_eq!(codec.last_decoded_bound(), 0);
+    let body = empty_commands(4096);
+    let bound = decoded_bound(&body).unwrap();
+    assert!(bound > 0);
+    assert!(codec.decode(&mut frame(&body)).unwrap().is_some());
+    assert_eq!(codec.last_decoded_bound(), bound);
+    // Refused for its decoded size, and invalid: the bound stays.
+    let big = empty_commands(MAX_CONTROL_FRAME);
+    assert!(codec.decode(&mut frame(&big)).is_err());
+    assert!(codec.decode(&mut frame(&[0xff, 0xff, 0xff])).is_err());
+    assert_eq!(codec.last_decoded_bound(), bound);
+    // A frame with no heap.
+    let small = field(99, &[0; 8]);
+    assert!(codec.decode(&mut frame(&small)).unwrap().is_some());
+    assert_eq!(codec.last_decoded_bound(), 0);
+}
+
+/// A refusal for the decoded size is marked, once; one on the length
+/// prefix, or for bytes that do not decode, is not.
+#[test]
+fn a_decoded_size_refusal_is_marked_once() {
+    let mut codec = FrameCodec::server_control();
+    assert!(!codec.take_refused_decoded());
+    let mut buf = frame(&empty_commands(MAX_CONTROL_FRAME));
+    assert!(matches!(
+        codec.decode(&mut buf),
+        Err(FrameError::TooLarge { max, .. }) if max == MAX_CONTROL_DECODED
+    ));
+    assert!(codec.take_refused_decoded(), "marked");
+    assert!(!codec.take_refused_decoded(), "the mark is taken once");
+    // Over the length limit: refused on the prefix, not marked.
+    let mut buf = BytesMut::new();
+    buf.put_u32(MAX_CONTROL_FRAME as u32 + 1);
+    assert!(matches!(
+        codec.decode(&mut buf),
+        Err(FrameError::TooLarge { max, .. }) if max == MAX_CONTROL_FRAME
+    ));
+    assert!(!codec.take_refused_decoded());
+    // Malformed: not marked.
+    assert!(matches!(
+        codec.decode(&mut frame(&[0xff, 0xff, 0xff])),
+        Err(FrameError::Invalid)
+    ));
+    assert!(!codec.take_refused_decoded());
 }
