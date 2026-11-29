@@ -2025,6 +2025,23 @@ fn m11_examples() -> Vec<(&'static str, Envelope)> {
             },
         ),
         (
+            "m11_event_space_updated_dm_retention_days",
+            Envelope {
+                request_id: 0,
+                last: false,
+                body: Some(Body::Event(Event {
+                    seq: 1101,
+                    kind: Some(event::Kind::SpaceUpdated(SpaceUpdated {
+                        space: Some(Space {
+                            dm_mode: DmMode::Stored.into(),
+                            dm_retention_days: Some(30),
+                            ..space()
+                        }),
+                    })),
+                })),
+            },
+        ),
+        (
             "m11_hello",
             Envelope {
                 request_id: 0,
@@ -4536,6 +4553,39 @@ fn a_space_without_dm_mode_decodes_as_unspecified() {
     }
     .encode_to_vec();
     assert_eq!(new, [old.as_slice(), &[0x78, 0x01]].concat());
+}
+
+/// Minor 11 (§ 6.17, "DM retention"): a `Space` without field 16 decodes as
+/// absent, not as 0 (which keeps DMs forever), so a client can tell a server
+/// that does not say from one that keeps everything; field 16 is the only new
+/// bytes, 0 included.
+#[test]
+fn a_space_without_dm_retention_days_decodes_as_absent() {
+    let old = space().encode_to_vec();
+    assert_eq!(
+        Space::decode(old.as_slice()).unwrap().dm_retention_days,
+        None
+    );
+    for (days, bytes) in [(0, &[0x80, 0x01, 0x00][..]), (30, &[0x80, 0x01, 0x1e][..])] {
+        let new = Space {
+            dm_retention_days: Some(days),
+            ..space()
+        };
+        let encoded = new.encode_to_vec();
+        assert_eq!(encoded, [old.as_slice(), bytes].concat());
+        assert_eq!(
+            Space::decode(encoded.as_slice()).unwrap().dm_retention_days,
+            Some(days)
+        );
+    }
+    let shown = format!(
+        "{:?}",
+        Space {
+            dm_retention_days: Some(30),
+            ..Space::default()
+        }
+    );
+    assert!(shown.contains("dm_retention_days: Some(30)"), "{shown}");
 }
 
 /// § 6.19: every MLS command and request kind and the `mls` body are minor

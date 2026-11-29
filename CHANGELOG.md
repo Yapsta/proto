@@ -8,6 +8,14 @@ other release (README.md, Versioning).
 
 ## [Unreleased]
 
+### Added
+
+- `Space.dm_retention_days` (field 16, `optional uint32`, both forms): how
+  many days the server keeps DM messages, 0 = forever, absent when the
+  server does not say. A client that keeps DM history on the device prunes
+  it by this value (PROTOCOL.md § 6.17, "DM retention"). Additive within
+  minor 11: `MINOR_VERSION` stays 11, and an older client ignores the field.
+
 ## [1.11.4] - 2026-11-29
 
 ### Added
