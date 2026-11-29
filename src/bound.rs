@@ -133,6 +133,23 @@ fn plain_wire_type(kind: Kind, wire_type: WireType) -> bool {
     )
 }
 
+/// Takes the copies of the two-byte `entry` at the start of `buf`, each
+/// adding `step` to the bound, up to the first one that takes the bound
+/// past `room` more: where the walk, one entry at a time, would stop.
+/// Returns how many it took.
+#[inline(never)]
+fn take_run(buf: &mut &[u8], entry: &[u8], step: u64, room: u64) -> u64 {
+    let most = room.checked_div(step).map_or(u64::MAX, |n| n + 1);
+    let mut taken = 0u64;
+    while taken < most
+        && let Some(rest) = buf.strip_prefix(entry)
+    {
+        *buf = rest;
+        taken += 1;
+    }
+    taken
+}
+
 /// What one entry of a repeated field of `kind` takes in its `Vec`.
 fn entry_size(kind: Kind) -> usize {
     match kind {
@@ -164,6 +181,7 @@ fn heap(mut buf: &[u8], message: &Message, depth: usize, limit: u64) -> Result<u
     // Twice the entry size of every repeated entry counted so far.
     let mut floor = 0u64;
     while !buf.is_empty() {
+        let before = buf;
         let (tag, wire_type) = decode_key(&mut buf).map_err(|_| Malformed)?;
         let Some(field) = message.field(tag) else {
             // Unknown to this version: prost skips it and keeps nothing.
@@ -207,8 +225,22 @@ fn heap(mut buf: &[u8], message: &Message, depth: usize, limit: u64) -> Result<u
                 }
             }
             if let Some(slot) = field.slot {
+                let step = 2 * entry_size(field.kind) as u64;
                 entries[slot] += 1;
-                floor = floor.saturating_add(2 * entry_size(field.kind) as u64);
+                floor = floor.saturating_add(step);
+                // An entry of two bytes (a one-byte key, and an empty value
+                // or a one-byte varint) holds nothing past its `Vec` slot,
+                // and so does each copy of it that follows. Count a run of
+                // them in one step.
+                if let Some(entry) = before.get(..2)
+                    && before.len() - buf.len() == 2
+                    && buf.starts_with(entry)
+                    && let Some(room) = limit.checked_sub(total.saturating_add(floor))
+                {
+                    let more = take_run(&mut buf, entry, step, room);
+                    entries[slot] += more;
+                    floor = floor.saturating_add(more.saturating_mul(step));
+                }
             }
         }
         let partial = total.saturating_add(floor);

@@ -8,7 +8,9 @@ use tokio_util::codec::{Decoder, Encoder};
 use yapsta_proto::frame::{
     FrameCodec, FrameError, decoded_bound, decoded_bound_within, repeated_entries,
 };
-use yapsta_proto::v1::{CommandOption, Envelope, SlashCommand, command, envelope::Body};
+use yapsta_proto::v1::{
+    CommandOption, Envelope, Member, PresenceUpdate, SlashCommand, command, envelope::Body,
+};
 use yapsta_proto::{
     MAX_CONTROL_DECODED, MAX_CONTROL_FRAME, MAX_REQUEST_DECODED, MAX_REQUEST_FRAME,
     MAX_RESTRICTED_DECODED, MAX_RESTRICTED_FRAME,
@@ -533,4 +535,67 @@ fn a_decoded_size_refusal_is_marked_once() {
         Err(FrameError::Invalid)
     ));
     assert!(!codec.take_refused_decoded());
+}
+
+/// A run of the same two-byte entry counts each entry, as walking them one
+/// at a time does: the same bound, and the walk stops at the same entry.
+#[test]
+fn a_run_of_empty_entries_counts_each_one() {
+    let size = size_of::<SlashCommand>();
+    let step = 2 * size;
+    let commands = |inner: &[u8]| field(14, &field(63, inner));
+    // `SlashCommand.name` (1): four bytes, eight on the heap.
+    let named = field(1, &field(1, b"name"));
+    for (inner, n, heap) in [
+        (empties(1, 1000), 1000, 0),
+        ([empties(1, 5), named, empties(1, 6)].concat(), 12, 8),
+        // A field this version does not know, between two runs.
+        (
+            [empties(1, 5), field(99, &[]), empties(1, 6)].concat(),
+            11,
+            0,
+        ),
+    ] {
+        let body = commands(&inner);
+        assert_eq!(decoded_bound(&body).unwrap(), n * step + heap, "{n}");
+        within_agrees("run", &body);
+    }
+    // Two fields' empty entries, alternating, are no run: each counts in
+    // its own field. `Snapshot.members` (7) and `Snapshot.presences` (3).
+    let mixed = [empties(7, 1), empties(3, 1)].concat().repeat(50);
+    assert_eq!(
+        decoded_bound(&field(13, &mixed)).unwrap(),
+        2 * 50 * (size_of::<Member>() + size_of::<PresenceUpdate>())
+    );
+    within_agrees("mixed", &field(13, &mixed));
+    // How far the walk over a run gets: the first entry past the limit.
+    let body = commands(&empties(1, 1000));
+    for max in [
+        0,
+        1,
+        step - 1,
+        step,
+        step + 1,
+        10 * step + 3,
+        1000 * step - 1,
+    ] {
+        match decoded_bound_within(&body, max) {
+            Err(FrameError::TooLarge { len, .. }) => {
+                assert_eq!(len, ((max / step + 1) * step) as u64, "max {max}");
+            }
+            other => panic!("max {max}: {other:?}"),
+        }
+    }
+    // One-byte varints of a repeated scalar sent one at a time:
+    // `Auth.capabilities` (5 → 3), 100 entries of 4 bytes, in two runs.
+    let body = field(
+        5,
+        &[[3 << 3, 1].repeat(60), [3 << 3, 0].repeat(40)].concat(),
+    );
+    assert_eq!(decoded_bound(&body).unwrap(), 2 * 100 * 4);
+    let Some(Body::Auth(auth)) = Envelope::decode(body.as_slice()).unwrap().body else {
+        panic!()
+    };
+    assert_eq!(auth.capabilities.len(), 100);
+    within_agrees("one-byte varints", &body);
 }
