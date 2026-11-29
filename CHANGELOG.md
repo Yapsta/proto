@@ -39,12 +39,9 @@ other release (README.md, Versioning).
   and the `TooLarge` error's `len` is a lower bound on the frame's bound, no
   longer the bound itself. Frames under the limit decode as before.
 - The bound walk returns at once for an empty nested message: an empty
-  repeated entry no longer costs a pass over its message's fields. A run of
-  the same two-byte repeated entry (an empty message or string, or a
-  one-byte varint) is counted in one step, up to the entry that passes the
-  limit. A MiB of empty entries is now walked whole in well under a
-  millisecond and refused under a 16 MiB limit in a fraction of one. The
-  bound is the same for every frame.
+  repeated entry no longer costs a pass over its message's fields, and a
+  MiB of them is walked whole about a fifth faster. The bound is the same
+  for every frame.
 
 ## [1.11.3] - 2026-11-28
 
