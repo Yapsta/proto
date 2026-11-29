@@ -8,6 +8,8 @@ other release (README.md, Versioning).
 
 ## [Unreleased]
 
+## [1.11.4] - 2026-11-29
+
 ### Added
 
 - `DeviceKey::sign_mls_credential(server_id, account_pub, mls_pub,

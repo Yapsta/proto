@@ -797,7 +797,7 @@ dependencies = [
 
 [[package]]
 name = "yapsta-proto"
-version = "1.11.3"
+version = "1.11.4"
 dependencies = [
  "bip39",
  "bytes",
