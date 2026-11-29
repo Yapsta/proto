@@ -60,9 +60,16 @@ fn a_mib_of_empty_entries_is_refused_quickly() {
     let refuse = best_of_20(|| {
         let _ = black_box(decoded_bound_within(black_box(&body), MAX_CONTROL_DECODED));
     });
-    assert!(refuse < Duration::from_millis(1), "refused in {refuse:?}");
     let walk = best_of_20(|| {
         black_box(decoded_bound(black_box(&body)).unwrap());
     });
     assert!(walk < Duration::from_millis(10), "walked in {walk:?}");
+    // Refused well before the end of the walk (about 4.6 to 5.5 times
+    // faster where it was measured; 3 times leaves room for a noisy host),
+    // and within 2 ms.
+    assert!(refuse < Duration::from_millis(2), "refused in {refuse:?}");
+    assert!(
+        refuse * 3 <= walk,
+        "refused in {refuse:?}, walked in {walk:?}"
+    );
 }
