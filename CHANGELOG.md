@@ -8,6 +8,8 @@ other release (README.md, Versioning).
 
 ## [Unreleased]
 
+## [1.11.5] - 2026-11-30
+
 ### Added
 
 - `Space.dm_retention_days` (field 16, `optional uint32`, both forms): how
