@@ -38,8 +38,10 @@ const RESERVE_STEP: usize = 64 * 1024;
 #[derive(Debug, thiserror::Error)]
 pub enum FrameError {
     /// The declared or encoded length is over the stream's limit, or the
-    /// frame's [`decoded_bound`] is over the stream's decoded limit (`len` is
-    /// then that bound, and `max` the decoded limit).
+    /// frame's [`decoded_bound`] is over the stream's decoded limit (`max`
+    /// is then the decoded limit, and `len` a lower bound on the frame's
+    /// [`decoded_bound`] that is already over it: the walk stops there, see
+    /// [`decoded_bound_within`]).
     #[error("a frame of {len} bytes is over the {max}-byte limit")]
     TooLarge { len: u64, max: usize },
     /// The frame's bytes are not an `Envelope`.
@@ -81,6 +83,11 @@ pub struct FrameCodec {
     /// Set when the last frame was refused for a server-only body, so the
     /// reader can count it apart from one that does not decode.
     refused_server_body: bool,
+    /// Set when a frame was refused for its decoded size.
+    refused_decoded: bool,
+    /// The [`decoded_bound`] of the frame the last successful decode
+    /// returned.
+    last_decoded_bound: usize,
 }
 
 impl FrameCodec {
@@ -111,6 +118,8 @@ impl FrameCodec {
             restricted: false,
             from_client: false,
             refused_server_body: false,
+            refused_decoded: false,
+            last_decoded_bound: 0,
         }
     }
 
@@ -147,6 +156,22 @@ impl FrameCodec {
     /// the mark.
     pub fn take_refused_server_body(&mut self) -> bool {
         std::mem::take(&mut self.refused_server_body)
+    }
+
+    /// Whether a frame was refused for its decoded size (its
+    /// [`decoded_bound`] over [`decoded_limit`](Self::decoded_limit)), not
+    /// for its length prefix; clears the mark. The reader can tell the two
+    /// apart by this rather than by the error's `max`.
+    pub fn take_refused_decoded(&mut self) -> bool {
+        std::mem::take(&mut self.refused_decoded)
+    }
+
+    /// The [`decoded_bound`] of the frame the last successful
+    /// [`decode`](Decoder::decode) returned (0 before any), so a receiver
+    /// that charges its memory budgets by the bound need not walk the frame
+    /// again. Refused frames leave it as it was.
+    pub fn last_decoded_bound(&self) -> usize {
+        self.last_decoded_bound
     }
 
     /// Whether frames are decoded under [`MAX_RESTRICTED_FRAME`](crate::MAX_RESTRICTED_FRAME).
@@ -210,6 +235,24 @@ pub fn decoded_bound(body: &[u8]) -> Result<usize, FrameError> {
         .map_err(|_| FrameError::Invalid)
 }
 
+/// [`decoded_bound`], held to `max`: `Ok` with the same bound when it is at
+/// most `max`. Otherwise [`FrameError::TooLarge`] with this `max`, and with
+/// `len` a lower bound on the frame's bound, over `max`: the walk stops as
+/// soon as the bound so far passes `max`, so refusing a frame costs at most
+/// the walk up to that point, not the whole frame.
+///
+/// `INVALID` ([`FrameError::Invalid`]) as for [`decoded_bound`], but only
+/// for bytes before the point where the walk stops: a frame that is over
+/// `max` before it turns malformed is `TOO_LARGE`.
+pub fn decoded_bound_within(body: &[u8], max: usize) -> Result<usize, FrameError> {
+    use crate::bound::Stop;
+    match crate::bound::decoded_bound_within(body, max as u64) {
+        Ok(bound) if bound <= max as u64 => Ok(bound as usize),
+        Ok(len) | Err(Stop::Over(len)) => Err(FrameError::TooLarge { len, max }),
+        Err(Stop::Malformed) => Err(FrameError::Invalid),
+    }
+}
+
 /// How many entries the field at `path` has in `body` (an encoded
 /// `Envelope`), counted before decoding, so a receiver can hold a kind's
 /// entry caps (commands per registration, options per command) before it
@@ -239,6 +282,15 @@ impl Decoder for FrameCodec {
     /// version doesn't know (a newer peer's) decodes to `body: None`, and so do
     /// unknown `kind`/`credential`/`state` variants inside: callers answer
     /// `INVALID` or ignore them (§ 6.1), and never `unwrap()` them.
+    ///
+    /// The decoded size is checked with [`decoded_bound_within`]: a frame
+    /// over the decoded limit is `TOO_LARGE` as soon as the walk shows it,
+    /// so one that is also malformed further on is `TOO_LARGE`, not
+    /// `INVALID` (earlier versions walked the whole frame first and called
+    /// it `INVALID`), and the error's `len` is a lower bound on its
+    /// [`decoded_bound`]. [`take_refused_decoded`](FrameCodec::take_refused_decoded)
+    /// marks that refusal; [`last_decoded_bound`](FrameCodec::last_decoded_bound)
+    /// holds the bound of a frame returned.
     fn decode(&mut self, src: &mut BytesMut) -> Result<Option<Envelope>, FrameError> {
         let Some(prefix) = src.get(..PREFIX) else {
             return Ok(None);
@@ -263,16 +315,18 @@ impl Decoder for FrameCodec {
             self.refused_server_body = true;
             return Err(FrameError::Invalid);
         }
-        let bound = decoded_bound(&body)?;
-        if bound > self.max_decoded_in {
-            return Err(FrameError::TooLarge {
-                len: bound as u64,
-                max: self.max_decoded_in,
-            });
-        }
-        Envelope::decode(body.freeze())
-            .map(Some)
-            .map_err(|_| FrameError::Invalid)
+        let bound = match decoded_bound_within(&body, self.max_decoded_in) {
+            Ok(bound) => bound,
+            Err(e) => {
+                if matches!(e, FrameError::TooLarge { .. }) {
+                    self.refused_decoded = true;
+                }
+                return Err(e);
+            }
+        };
+        let envelope = Envelope::decode(body.freeze()).map_err(|_| FrameError::Invalid)?;
+        self.last_decoded_bound = bound;
+        Ok(Some(envelope))
     }
 
     /// The peer finished its stream: a clean end between frames is `None`, but

@@ -1,0 +1,68 @@
+//! How long the decoded-size walk (§ 6.1) takes over a MiB of empty
+//! entries. A test binary of its own, so no other test runs beside it.
+//! Release builds only: a debug build is many times slower.
+
+use std::hint::black_box;
+use std::time::{Duration, Instant};
+
+use yapsta_proto::frame::{FrameError, decoded_bound, decoded_bound_within};
+use yapsta_proto::{MAX_CONTROL_DECODED, MAX_CONTROL_FRAME};
+
+/// Field `tag`, length-delimited, holding `payload`.
+fn field(tag: u32, payload: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(payload.len() + 8);
+    prost::encoding::encode_key(tag, prost::encoding::WireType::LengthDelimited, &mut out);
+    prost::encoding::encode_varint(payload.len() as u64, &mut out);
+    out.extend_from_slice(payload);
+    out
+}
+
+/// `Envelope.command` (14) → `Command.register_commands` (63) →
+/// `RegisterCommands.commands` (1): as many empty `SlashCommand`s, two
+/// bytes each, as fit a control frame.
+fn empty_commands() -> Vec<u8> {
+    let wrap = |n: usize| field(14, &field(63, &field(1, &[]).repeat(n)));
+    let (mut lo, mut hi) = (0, MAX_CONTROL_FRAME);
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if wrap(mid).len() <= MAX_CONTROL_FRAME {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    wrap(lo)
+}
+
+/// The fastest of 20 runs of `f`.
+fn best_of_20(mut f: impl FnMut()) -> Duration {
+    (0..20)
+        .map(|_| {
+            let start = Instant::now();
+            f();
+            start.elapsed()
+        })
+        .min()
+        .unwrap()
+}
+
+/// A MiB of empty commands is refused under the control stream's decoded
+/// limit after a short walk, and walked whole in linear time.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timing: release builds only")]
+fn a_mib_of_empty_entries_is_refused_quickly() {
+    let body = empty_commands();
+    assert!(body.len() > MAX_CONTROL_FRAME - 8);
+    assert!(matches!(
+        decoded_bound_within(&body, MAX_CONTROL_DECODED),
+        Err(FrameError::TooLarge { .. })
+    ));
+    let refuse = best_of_20(|| {
+        let _ = black_box(decoded_bound_within(black_box(&body), MAX_CONTROL_DECODED));
+    });
+    assert!(refuse < Duration::from_millis(1), "refused in {refuse:?}");
+    let walk = best_of_20(|| {
+        black_box(decoded_bound(black_box(&body)).unwrap());
+    });
+    assert!(walk < Duration::from_millis(10), "walked in {walk:?}");
+}

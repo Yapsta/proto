@@ -56,6 +56,23 @@ pub(crate) struct Malformed;
 
 type Walk<T> = Result<T, Malformed>;
 
+/// Why the bound walk stopped before the end.
+#[derive(Debug)]
+pub(crate) enum Stop {
+    /// See [`Malformed`].
+    Malformed,
+    /// The bound is already over the walk's limit: this is how far it got,
+    /// a lower bound on the whole frame's bound. Bytes past the stop point
+    /// are not read, so they may not decode.
+    Over(u64),
+}
+
+impl From<Malformed> for Stop {
+    fn from(_: Malformed) -> Self {
+        Self::Malformed
+    }
+}
+
 impl Message {
     fn field(&self, tag: u32) -> Option<&Field> {
         self.fields
@@ -116,14 +133,36 @@ fn plain_wire_type(kind: Kind, wire_type: WireType) -> bool {
     )
 }
 
+/// What one entry of a repeated field of `kind` takes in its `Vec`.
+fn entry_size(kind: Kind) -> usize {
+    match kind {
+        Kind::Message(index) => MESSAGES[index].size,
+        Kind::Bytes => size_of::<Vec<u8>>(),
+        Kind::Varint(size) | Kind::Fixed(size) => size,
+    }
+}
+
 /// The heap a decoded `message` of these bytes can hold, past its own
-/// struct.
-fn heap(mut buf: &[u8], message: &Message, depth: usize) -> Walk<u64> {
+/// struct, or [`Stop::Over`] once that is sure to be over `limit`.
+///
+/// While walking, the bound so far (`total` plus twice the entry size of
+/// every repeated entry counted, which [`vec_bytes`] never goes under) is a
+/// lower bound on the result; the walk stops as soon as it passes `limit`.
+/// A nested message is walked under what is left of `limit`. Under
+/// `u64::MAX` the walk never stops early, and with any limit the bound it
+/// returns is the same.
+fn heap(mut buf: &[u8], message: &Message, depth: usize, limit: u64) -> Result<u64, Stop> {
     if depth > MAX_DEPTH {
-        return Err(Malformed);
+        return Err(Stop::Malformed);
+    }
+    // An empty message holds nothing: skip the counters and the field loop.
+    if buf.is_empty() {
+        return Ok(0);
     }
     let mut entries = [0u64; MAX_REPEATED];
     let mut total = 0u64;
+    // Twice the entry size of every repeated entry counted so far.
+    let mut floor = 0u64;
     while !buf.is_empty() {
         let (tag, wire_type) = decode_key(&mut buf).map_err(|_| Malformed)?;
         let Some(field) = message.field(tag) else {
@@ -138,47 +177,61 @@ fn heap(mut buf: &[u8], message: &Message, depth: usize) -> Walk<u64> {
         if packed {
             let run = take_delimited(&mut buf)?;
             if let Some(slot) = field.slot {
-                entries[slot] += packed_entries(field.kind, run)?;
+                let n = packed_entries(field.kind, run)?;
+                entries[slot] += n;
+                floor = floor.saturating_add(n.saturating_mul(2 * entry_size(field.kind) as u64));
             }
-            continue;
+        } else {
+            if !plain_wire_type(field.kind, wire_type) {
+                return Err(Stop::Malformed);
+            }
+            match field.kind {
+                Kind::Message(index) => {
+                    let value = take_delimited(&mut buf)?;
+                    let partial = total.saturating_add(floor);
+                    let inner = match heap(value, &MESSAGES[index], depth + 1, limit - partial) {
+                        Err(Stop::Over(inner)) => {
+                            return Err(Stop::Over(partial.saturating_add(inner)));
+                        }
+                        inner => inner?,
+                    };
+                    total = total.saturating_add(inner);
+                }
+                Kind::Bytes => {
+                    let value = take_delimited(&mut buf)?;
+                    total = total.saturating_add(bytes_heap(value.len() as u64));
+                }
+                Kind::Varint(_) | Kind::Fixed(_) => {
+                    skip_field(wire_type, tag, &mut buf, DecodeContext::default())
+                        .map_err(|_| Malformed)?;
+                }
+            }
+            if let Some(slot) = field.slot {
+                entries[slot] += 1;
+                floor = floor.saturating_add(2 * entry_size(field.kind) as u64);
+            }
         }
-        if !plain_wire_type(field.kind, wire_type) {
-            return Err(Malformed);
-        }
-        match field.kind {
-            Kind::Message(index) => {
-                let value = take_delimited(&mut buf)?;
-                let inner = heap(value, &MESSAGES[index], depth + 1)?;
-                total = total.saturating_add(inner);
-            }
-            Kind::Bytes => {
-                let value = take_delimited(&mut buf)?;
-                total = total.saturating_add(bytes_heap(value.len() as u64));
-            }
-            Kind::Varint(_) | Kind::Fixed(_) => {
-                skip_field(wire_type, tag, &mut buf, DecodeContext::default())
-                    .map_err(|_| Malformed)?;
-            }
-        }
-        if let Some(slot) = field.slot {
-            entries[slot] += 1;
+        let partial = total.saturating_add(floor);
+        if partial > limit {
+            return Err(Stop::Over(partial));
         }
     }
     for field in message.fields {
         let Some(slot) = field.slot else { continue };
-        let entry = match field.kind {
-            Kind::Message(index) => MESSAGES[index].size,
-            Kind::Bytes => size_of::<Vec<u8>>(),
-            Kind::Varint(size) | Kind::Fixed(size) => size,
-        };
-        total = total.saturating_add(vec_bytes(entries[slot], entry));
+        total = total.saturating_add(vec_bytes(entries[slot], entry_size(field.kind)));
     }
     Ok(total)
 }
 
 /// See [`crate::frame::decoded_bound`].
 pub(crate) fn decoded_bound(body: &[u8]) -> Walk<u64> {
-    heap(body, &MESSAGES[ENVELOPE], 0)
+    decoded_bound_within(body, u64::MAX).map_err(|_| Malformed)
+}
+
+/// See [`crate::frame::decoded_bound_within`]. `Ok` may still be over
+/// `limit`: the walk only stops early while it is not done.
+pub(crate) fn decoded_bound_within(body: &[u8], limit: u64) -> Result<u64, Stop> {
+    heap(body, &MESSAGES[ENVELOPE], 0, limit)
 }
 
 /// See [`crate::frame::repeated_entries`].
@@ -305,6 +358,18 @@ mod tests {
                 message.name
             );
         }
+    }
+
+    #[test]
+    fn every_empty_message_holds_nothing() {
+        for message in MESSAGES {
+            assert_eq!(heap(&[], message, 1, 0).unwrap(), 0, "{}", message.name);
+        }
+        // Past the depth cap, even an empty message is refused.
+        assert!(matches!(
+            heap(&[], &MESSAGES[ENVELOPE], MAX_DEPTH + 1, u64::MAX),
+            Err(Stop::Malformed)
+        ));
     }
 
     fn grow<T: Default>() {
