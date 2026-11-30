@@ -64,7 +64,9 @@ pub struct Header {
     pub eot: bool,
     /// Discontinuous transmission: a comfort-noise or silence frame.
     pub dtx: bool,
+    /// The voice codec of the payload.
     pub codec: Codec,
+    /// Where the server forwards the datagram.
     pub route: Route,
     /// The sender's, wraps.
     pub seq: u16,
@@ -99,11 +101,17 @@ impl fmt::Debug for Header {
 /// datagram's bytes (§ 6.4, § 7.6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reject {
+    /// Shorter than the header.
     TooShort,
+    /// Longer than [`MAX_DATAGRAM`].
     TooLong,
+    /// A header version this crate does not know.
     Version,
+    /// A codec number this crate does not know.
     Codec,
+    /// A route number this crate does not know.
     Route,
+    /// A `key_id` other than 0 (none; reserved for E2EE).
     KeyId,
 }
 

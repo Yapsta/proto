@@ -45,8 +45,16 @@ prost-types = "0.14.4"
 
 [lints.rust]
 unsafe_code = "forbid"
+missing_docs = "warn"
 
 [lints.clippy]
 await_holding_lock = "deny"
 dbg_macro = "deny"
 large_futures = "warn"
+# Pedantic-lite (.claude/references/code-structure.md § 7).
+manual_let_else = "warn"
+redundant_else = "warn"
+needless_continue = "warn"
+if_not_else = "warn"
+items_after_statements = "warn"
+unnested_or_patterns = "warn"
