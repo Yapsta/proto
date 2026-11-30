@@ -8,6 +8,13 @@ other release (README.md, Versioning).
 
 ## [Unreleased]
 
+### Changed
+
+- PROTOCOL.md § 6.19 "Adding an account": an adder that shares no DM with
+  the account takes the lookup grant for its device list and KeyPackages
+  with `reserve_dm` first, which `add_dm_member` does not use. Documents
+  the existing rule; no wire change.
+
 ## [1.11.5] - 2026-11-30
 
 ### Added
