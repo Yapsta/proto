@@ -8,6 +8,8 @@ other release (README.md, Versioning).
 
 ## [Unreleased]
 
+## [1.11.6] - 2026-11-30
+
 ### Changed
 
 - PROTOCOL.md § 6.19 "Adding an account": an adder that shares no DM with
