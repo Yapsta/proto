@@ -189,6 +189,9 @@ fn read_state() -> ReadState {
 /// The M3 examples (§ 6.9): one per new message, so every number is pinned
 /// in `golden.txt` too.
 fn m3_examples() -> Vec<(&'static str, Envelope)> {
+    use command::Kind as C;
+    use event::Kind as E;
+    use request::Kind as R;
     let env = |request_id, last, body| Envelope {
         request_id,
         last,
@@ -204,9 +207,6 @@ fn m3_examples() -> Vec<(&'static str, Envelope)> {
         })
     };
     let ephemeral = |kind| Body::Ephemeral(Ephemeral { kind: Some(kind) });
-    use command::Kind as C;
-    use event::Kind as E;
-    use request::Kind as R;
     vec![
         (
             "m3_start_typing",
@@ -772,13 +772,13 @@ fn voice_state() -> VoiceState {
 
 /// One example of every M4 (§ 6.10) kind and field.
 fn m4_examples() -> Vec<(&'static str, Envelope)> {
+    use command::Kind as C;
     let env = |request_id, body| Envelope {
         request_id,
         last: false,
         body: Some(body),
     };
     let command = |kind| Body::Command(Command { kind: Some(kind) });
-    use command::Kind as C;
     vec![
         (
             "m4_join_voice",
@@ -4598,10 +4598,13 @@ fn every_mls_kind_is_minor_11() {
     for (name, env) in m11_mls_examples() {
         let body = env.body.unwrap();
         let expected = match (&body, name) {
-            (Body::Command(_), "m11_open_dm_with_commit")
-            | (Body::Command(_), "m11_create_group_dm_with_commit")
-            | (Body::Command(_), "m11_add_dm_member_with_commit")
-            | (Body::Command(_), "m11_send_dm_ciphertext")
+            (
+                Body::Command(_),
+                "m11_open_dm_with_commit"
+                | "m11_create_group_dm_with_commit"
+                | "m11_add_dm_member_with_commit"
+                | "m11_send_dm_ciphertext",
+            )
             | (Body::Personal(_), _) => 10,
             (Body::Command(_) | Body::Request(_) | Body::Mls(_), _) => {
                 kinds += 1;

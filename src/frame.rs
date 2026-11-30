@@ -36,6 +36,7 @@ const PREFIX: usize = 4;
 const RESERVE_STEP: usize = 64 * 1024;
 
 #[derive(Debug, thiserror::Error)]
+/// Why a frame could not be read or written.
 pub enum FrameError {
     /// The declared or encoded length is over the stream's limit, or the
     /// frame's [`decoded_bound`] is over the stream's decoded limit (`max`
@@ -43,11 +44,18 @@ pub enum FrameError {
     /// [`decoded_bound`] that is already over it: the walk stops there, see
     /// [`decoded_bound_within`]).
     #[error("a frame of {len} bytes is over the {max}-byte limit")]
-    TooLarge { len: u64, max: usize },
+    TooLarge {
+        /// The declared or encoded length, or a lower bound on the decoded
+        /// bound (see above).
+        len: u64,
+        /// The limit it is over.
+        max: usize,
+    },
     /// The frame's bytes are not an `Envelope`.
     #[error("the frame does not decode")]
     Invalid,
     #[error(transparent)]
+    /// The transport failed while reading or writing.
     Io(#[from] std::io::Error),
 }
 
@@ -373,6 +381,7 @@ impl std::fmt::Debug for Encoded {
 }
 
 impl Encoded {
+    /// Encodes `envelope` once.
     pub fn of(envelope: &Envelope) -> Self {
         Self(Bytes::from(envelope.encode_to_vec()))
     }

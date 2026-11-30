@@ -350,8 +350,6 @@ fn nested_enums_and_enum_reservations_are_listed() {
 
 #[test]
 fn the_redaction_lists_name_real_messages_and_fields() {
-    let set = descriptors();
-    let mut messages = Vec::new();
     fn walk<'a>(
         name: String,
         msg: &'a DescriptorProto,
@@ -362,6 +360,8 @@ fn the_redaction_lists_name_real_messages_and_fields() {
         }
         out.push((name, msg));
     }
+    let set = descriptors();
+    let mut messages = Vec::new();
     for file in &set.file {
         for msg in &file.message_type {
             walk(

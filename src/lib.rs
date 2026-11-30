@@ -16,6 +16,10 @@ pub mod voice;
     reason = "generated oneofs, sized by their largest message (a snapshot beside an Ack); \
               boxing would change the API the client and bot repos build against"
 )]
+#[allow(
+    missing_docs,
+    reason = "generated from the .proto files; their comments are its docs"
+)]
 pub mod v1 {
     include!(concat!(env!("OUT_DIR"), "/yapsta.v1.rs"));
 }
@@ -72,6 +76,7 @@ pub const MAX_RESTRICTED_DECODED: usize = 8 * MAX_RESTRICTED_FRAME;
 /// version does not know; those are errors, never a normal close.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WireCode {
+    /// A code this version knows.
     Known(v1::ErrorCode),
     /// Not known to this version. Treat it as an error that closed the
     /// connection, and resume (§ 6.1).

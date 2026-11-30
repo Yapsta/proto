@@ -37,6 +37,7 @@ const SERVER_ID_LEN: usize = 26;
 /// context (`b""` with quinn, `Some(b"")` with rustls), [`EXPORTER_LEN`]
 /// bytes. Stable API (§ 6.7).
 pub const EXPORTER_LABEL: &[u8] = b"yapsta-auth";
+/// The exporter's length in bytes (§ 6.2).
 pub const EXPORTER_LEN: usize = 32;
 const PHRASE_WORDS: usize = 24;
 /// The longest English BIP-39 word.
@@ -54,26 +55,34 @@ pub const MAX_CERT_LIFETIME_SECS: u64 = 90 * 24 * 60 * 60;
 pub const CLOCK_SKEW_SECS: u64 = 300;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+/// Why an identity value was refused or could not be made.
 pub enum IdentityError {
     #[error("the OS random number generator failed")]
+    /// The OS random number generator failed.
     Rng,
     #[error("not a 24-word English recovery phrase")]
+    /// The text is not a 24-word English BIP-39 phrase with a valid checksum.
     BadPhrase,
     #[error("not a server id")]
+    /// The text is not a server id (26 lowercase base32 characters).
     BadServerId,
     /// Wrong length, not a canonical point encoding, or a small-order point.
     #[error("not a usable Ed25519 public key")]
     BadKey,
     #[error("the signature does not verify")]
+    /// The signature does not verify under the key.
     BadSignature,
     #[error("the device-list body does not decode")]
+    /// The signed device-list body does not decode.
     BadBody,
     /// Version 0, more than [`MAX_DEVICES`] entries, or a repeated device.
     #[error("the device list breaks a limit")]
     ListLimit,
     #[error("a device certificate expires too far ahead")]
+    /// A device certificate expires further ahead than [`MAX_CERT_LIFETIME_SECS`] plus [`CLOCK_SKEW_SECS`].
     ExpiryTooFar,
     #[error("not a bot seed")]
+    /// The text is not a bot seed.
     BadBotSeed,
 }
 
@@ -112,6 +121,7 @@ impl ServerId {
         &self.0
     }
 
+    /// The id as text: the same 26 ASCII characters.
     pub fn as_str(&self) -> &str {
         // Only ever built from ASCII (`from_spki`, `parse`).
         std::str::from_utf8(&self.0).unwrap_or_default()
@@ -195,14 +205,17 @@ impl fmt::Debug for Seed {
 pub struct DeviceSecret(Zeroizing<[u8; 32]>);
 
 impl DeviceSecret {
+    /// A fresh secret from the OS RNG.
     pub fn generate() -> Result<Self, IdentityError> {
         random().map(Self)
     }
 
+    /// A secret from its 32 bytes (restored from the device's own storage).
     pub fn from_bytes(bytes: &[u8; 32]) -> Self {
         Self(Zeroizing::new(*bytes))
     }
 
+    /// The secret's bytes, for the device's own storage only.
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }
@@ -223,6 +236,7 @@ impl fmt::Debug for DeviceSecret {
 pub struct AccountKey(SigningKey);
 
 impl AccountKey {
+    /// The account's public key on this instance.
     pub fn public(&self) -> PublicKey {
         PublicKey(self.0.verifying_key())
     }
@@ -253,6 +267,7 @@ impl fmt::Debug for AccountKey {
 pub struct DeviceKey(SigningKey);
 
 impl DeviceKey {
+    /// The device's public key on this instance.
     pub fn public(&self) -> PublicKey {
         PublicKey(self.0.verifying_key())
     }
@@ -305,6 +320,7 @@ impl BotSeed {
         random().map(Self)
     }
 
+    /// A seed from its 32 bytes.
     pub fn from_bytes(bytes: &[u8; 32]) -> Self {
         Self(Zeroizing::new(*bytes))
     }
@@ -355,6 +371,7 @@ impl fmt::Debug for BotSeed {
 pub struct BotKey(SigningKey);
 
 impl BotKey {
+    /// The bot's public key on this instance (`bot_pub`).
     pub fn public(&self) -> PublicKey {
         PublicKey(self.0.verifying_key())
     }
@@ -381,6 +398,7 @@ impl fmt::Debug for BotKey {
 pub struct PublicKey(VerifyingKey);
 
 impl PublicKey {
+    /// A key from its 32-byte encoding. Fails ([`IdentityError::BadKey`]) on a wrong length, a non-canonical encoding or a small-order point.
     pub fn from_slice(bytes: &[u8]) -> Result<Self, IdentityError> {
         let bytes: [u8; 32] = bytes.try_into().map_err(|_| IdentityError::BadKey)?;
         let key = VerifyingKey::from_bytes(&bytes).map_err(|_| IdentityError::BadKey)?;
@@ -392,6 +410,7 @@ impl PublicKey {
         Ok(Self(key))
     }
 
+    /// The key's 32 canonical bytes.
     pub fn to_bytes(&self) -> [u8; 32] {
         self.0.to_bytes()
     }
@@ -477,7 +496,9 @@ pub struct AuthTranscript<'a> {
     pub challenge: &'a [u8; 32],
     /// The TLS exporter: [`EXPORTER_LABEL`], empty context, [`EXPORTER_LEN`] bytes.
     pub exporter: &'a [u8; EXPORTER_LEN],
+    /// The account's public key, as in `Auth.account_pub`.
     pub account_pub: &'a PublicKey,
+    /// The signing device's public key, as in `Auth.device_pub`.
     pub device_pub: &'a PublicKey,
 }
 
@@ -529,7 +550,9 @@ impl fmt::Debug for AuthTranscript<'_> {
 /// concatenation after the domain prefix is unambiguous.
 #[derive(Debug, Clone, Copy)]
 pub struct MlsCredentialCert<'a> {
+    /// The instance the certificate is for.
     pub server_id: &'a ServerId,
+    /// The account the device belongs to.
     pub account_pub: &'a PublicKey,
     /// The device key that signs.
     pub device_pub: &'a PublicKey,
@@ -572,6 +595,7 @@ pub struct BotAuthTranscript<'a> {
     pub challenge: &'a [u8; 32],
     /// The TLS exporter, exactly as for devices.
     pub exporter: &'a [u8; EXPORTER_LEN],
+    /// The bot's public key, as in the bot `Auth`.
     pub bot_pub: &'a PublicKey,
 }
 
