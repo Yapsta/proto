@@ -1,0 +1,93 @@
+// Yapsta's native protocol, version 1 (docs/PROTOCOL.md § 6).
+//
+// Stable API from M1 on (§ 6.7): fields, numbers, types and enum values are only
+// ever added. Never renumber, retype or repurpose a field; never move a field into
+// or out of a oneof; retired numbers and names are `reserved`. Every enum's 0 is
+// `*_UNSPECIFIED`. Relays forward received bytes and never re-encode them.
+
+syntax = "proto3";
+
+package yapsta.v1;
+
+import "yapsta/v1/common.proto";
+import "yapsta/v1/space.proto";
+
+// Handshake (§ 6.2).
+
+message Hello {
+  // 26 lowercase base32 characters; clients recompute it from the pinned SPKI.
+  string server_id = 1;
+  // Accepted minor versions, highest first (§ 6.7).
+  repeated uint32 versions = 2;
+  // 32 bytes from the OS RNG, fresh per connection.
+  bytes challenge = 3;
+  repeated Capability capabilities = 4;
+  // Empty in M1; filled from M2 on.
+  SpacePublicInfo space_public_info = 5;
+}
+
+// What a non-member may read (§ 6.2, M2).
+message SpacePublicInfo {
+  string name = 1;
+  string description = 2;
+  string rules = 3;
+  optional uint64 icon_id = 4;
+  // The space has an owner; while false only the claim code can be redeemed.
+  bool claimed = 5;
+  // M5 (§ 6.11): the style only; the switches are for members.
+  SpaceStyle style = 6;
+  // M7 (§ 6.14): whether a non-member may join without an invite.
+  JoinPolicy join_policy = 7;
+}
+
+message Auth {
+  // The highest entry of Hello.versions the client speaks.
+  uint32 version = 1;
+  // How the client proves who it is: a person's device, or from M8 a bot
+  // (§ 6.15); a field never moves into a oneof later (§ 6.7), so the oneof
+  // was here from the start.
+  oneof credential {
+    DeviceCredential device = 2;
+    // M8 (§ 6.15): needs `version` 8 or later.
+    BotCredential bot = 7;
+  }
+  repeated Capability capabilities = 3;
+  ClientInfo client_info = 4;
+  // The initial account status (§ 6.3).
+  optional PresenceStatus presence = 5;
+  optional Resume resume = 6;
+}
+
+// A bot (§ 6.15, M8): its key, derived from the seed shown at creation, and
+// its Ed25519 signature over the bot Auth transcript (§ 6.2).
+message BotCredential {
+  // 32 bytes.
+  bytes bot_pub = 1;
+  // 64 bytes.
+  bytes signature = 2;
+}
+
+// A person's device (§ 6.2).
+message DeviceCredential {
+  // 32 bytes.
+  bytes account_pub = 1;
+  SignedDeviceList device_list = 2;
+  // 32 bytes, this instance's device key.
+  bytes device_pub = 3;
+  // 64 bytes: the device key's Ed25519 signature over the Auth transcript.
+  bytes signature = 4;
+}
+
+message ClientInfo {
+  // At most 64 bytes each; held in memory for the session only.
+  string name = 1;
+  string version = 2;
+}
+
+message Resume {
+  // 32 opaque bytes from the previous Welcome.
+  bytes token = 1;
+  uint64 last_seq = 2;
+  // M10 (§ 6.3): the highest personal seq received; ignored on minor 9.
+  optional uint64 personal_last_seq = 3;
+}

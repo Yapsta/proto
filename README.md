@@ -1,7 +1,7 @@
 # yapsta-proto
 
 Yapsta's native wire protocol, ALPN `yapsta/1`, as a Rust crate: the protobuf
-messages (`proto/yapsta/v1/yapsta.proto`, compiled with
+messages (`proto/yapsta/v1/*.proto`, one file per domain, compiled with
 [protox](https://crates.io/crates/protox), so no system `protoc` is needed),
 the error codes, the version constants, the frame codec, the voice datagram
 header and the identity primitives (seed, recovery phrase, device

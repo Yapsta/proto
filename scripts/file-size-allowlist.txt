@@ -1,4 +1,3 @@
 # Files over the hard limit on adoption: path lines bytes. Only ever remove or lower entries.
-docs/PROTOCOL.md 1518 316936
-proto/yapsta/v1/yapsta.proto 2460 63076
+docs/PROTOCOL.md 1518 316892
 tests/messages.rs 4647 145315

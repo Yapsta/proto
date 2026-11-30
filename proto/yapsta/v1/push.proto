@@ -1,0 +1,78 @@
+// Yapsta's native protocol, version 1 (docs/PROTOCOL.md § 6).
+//
+// Stable API from M1 on (§ 6.7): fields, numbers, types and enum values are only
+// ever added. Never renumber, retype or repurpose a field; never move a field into
+// or out of a oneof; retired numbers and names are `reserved`. Every enum's 0 is
+// `*_UNSPECIFIED`. Relays forward received bytes and never re-encode them.
+
+syntax = "proto3";
+
+package yapsta.v1;
+
+// M10: notifications and push (§ 6.18).
+
+enum NotifyTarget {
+  NOTIFY_TARGET_UNSPECIFIED = 0;
+  NOTIFY_TARGET_SPACE = 1;
+  NOTIFY_TARGET_CHANNEL = 2;
+  NOTIFY_TARGET_DM = 3;
+}
+
+enum NotifyLevel {
+  // Inherit.
+  NOTIFY_LEVEL_UNSPECIFIED = 0;
+  NOTIFY_LEVEL_ALL = 1;
+  NOTIFY_LEVEL_MENTIONS = 2;
+  NOTIFY_LEVEL_NONE = 3;
+}
+
+message NotificationSetting {
+  NotifyTarget target = 1;
+  // The channel or DM id; 0 for SPACE.
+  uint64 target_id = 2;
+  NotifyLevel level = 3;
+  // Unix seconds; 0 = not muted.
+  uint64 muted_until = 4;
+}
+
+message NotificationSettingUpdated {
+  NotificationSetting setting = 1;
+}
+
+message SetNotificationSetting {
+  NotificationSetting setting = 1;
+}
+
+// A UnifiedPush registration (RFC 8030 push resource, RFC 8291 keys): device
+// secrets, never logged.
+message WebPushTarget {
+  string endpoint = 1;
+  // An uncompressed P-256 point, 65 bytes.
+  bytes p256dh = 2;
+  // 16 bytes.
+  bytes auth = 3;
+}
+
+// An iOS relay token issued for one instance and device: a device secret.
+message RelayTarget {
+  bytes token = 1;
+}
+
+message RegisterPush {
+  oneof target {
+    WebPushTarget web_push = 1;
+    RelayTarget relay = 2;
+  }
+}
+
+message UnregisterPush {}
+
+message GoBackground {}
+
+message PushInfo {
+  // The server's VAPID key (RFC 8292): 65 bytes, uncompressed P-256.
+  bytes vapid_public_key = 1;
+  bool relay = 2;
+  // Whether this device has a registration.
+  bool registered = 3;
+}

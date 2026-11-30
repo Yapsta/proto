@@ -3,7 +3,7 @@
 The specification of Yapsta's native protocol, ALPN `yapsta/1`: transport and
 framing, identity and authentication, events and sync, voice, files, media and
 every feature's commands, requests and events. This crate (`yapsta-proto`) is
-its single source of the wire format; `proto/yapsta/v1/yapsta.proto` holds the
+its single source of the wire format; `proto/yapsta/v1/*.proto` hold the
 exact messages and field numbers.
 
 This document was section 6 of the Yapsta server's design document, and it
@@ -165,7 +165,7 @@ and clients then move to that release's tag.
    - `versions`: the minor versions it accepts, highest first (§ 6.7). `challenge`: 32 bytes from the OS RNG, fresh per connection.
    - `space_public_info` is sent empty in M1. From M2 it carries `SpacePublicInfo{name = 1, description = 2, rules = 3, icon_id: optional u64 = 4, claimed: bool = 5}` (`claimed`: the space has an owner; while false only the claim code can be redeemed). M5 adds `style: SpaceStyle = 6` (§ 6.11).
 2. The client sends `Auth{version, credential: DeviceCredential{account_pub, device_list: SignedDeviceList, device_pub, signature}, capabilities, client_info, presence?, resume?: {token, last_seq}}` within 10 s, or the server closes with `UNAUTHENTICATED`.
-   - `credential` is a oneof so that M8 could add a bot's credential beside `DeviceCredential` (§ 6.7 forbids moving fields into a oneof later): `BotCredential{bot_pub, signature}` (§ 6.15). The exact messages and field numbers are `proto/yapsta/v1/yapsta.proto` in this repository.
+   - `credential` is a oneof so that M8 could add a bot's credential beside `DeviceCredential` (§ 6.7 forbids moving fields into a oneof later): `BotCredential{bot_pub, signature}` (§ 6.15). The exact messages and field numbers are in `proto/` in this repository.
    - `version` is the highest entry of `Hello.versions` the client speaks. If there is none, the client closes with `UNSUPPORTED_VERSION`. The server closes with the same code if `version` is not in its list.
    - `signature` is the device key's Ed25519 signature over the `Auth` transcript below.
    - Binding to the TLS exporter means a relayed handshake fails. A fresh challenge means a replayed one fails.
@@ -381,7 +381,7 @@ u16 reserved
 
 ### 6.6 Screen share and video (M7)
 
-Screen share (with its audio) and camera go through a selective forwarding unit (SFU) in the server: a publisher sends one encrypted WebRTC stream to the server, and the server forwards it to each viewer without decoding it. Signalling (offers and answers, publish and subscribe) travels on the control stream, replacing Yapsta Client's peer-to-peer `plugincmd` chunking. Only sessions in voice share or watch, in their own voice channel: a share is part of the channel, like its voice. The exact messages and numbers are `yapsta.proto`; this section fixes them first, with § 6.8's conventions (`?` fields are `optional`; enum values are written short here, `MEDIA_KIND_SCREEN` in `yapsta.proto`).
+Screen share (with its audio) and camera go through a selective forwarding unit (SFU) in the server: a publisher sends one encrypted WebRTC stream to the server, and the server forwards it to each viewer without decoding it. Signalling (offers and answers, publish and subscribe) travels on the control stream, replacing Yapsta Client's peer-to-peer `plugincmd` chunking. Only sessions in voice share or watch, in their own voice channel: a share is part of the channel, like its voice. The exact messages and numbers are in `proto/`; this section fixes them first, with § 6.8's conventions (`?` fields are `optional`; enum values are written short here, `MEDIA_KIND_SCREEN` in `media.proto`).
 
 **Objects**
 ```
@@ -487,7 +487,7 @@ A timeout that later expires lets the member publish again; it restarts nothing.
 
 ### 6.8 Community management (M2)
 
-The space is managed through the protocol (§ 3.8), by `yapsta-cli` and Yapsta Client alike. The exact messages and numbers are `yapsta.proto`; this section fixes them first.
+The space is managed through the protocol (§ 3.8), by `yapsta-cli` and Yapsta Client alike. The exact messages and numbers are in `proto/`; this section fixes them first.
 
 **Objects**
 ```
@@ -573,7 +573,7 @@ BlobData{blob_id: u64 = 1, media_type = 2, data: bytes = 3}
 
 ### 6.9 Text chat (M3)
 
-Messages, history, reactions, pins, threads, custom emoji, read states, typing, pokes, search, attachments and retention, in text channels (and from M5 in voice channels too, § 6.11). The exact messages and numbers are `yapsta.proto`; this section fixes them first, with § 6.8's conventions (unmarked fields `string`, ids `u64`, times unix seconds, `?` = `optional`, fields numbered from 1 in the order listed, patches never re-send objects).
+Messages, history, reactions, pins, threads, custom emoji, read states, typing, pokes, search, attachments and retention, in text channels (and from M5 in voice channels too, § 6.11). The exact messages and numbers are in `proto/`; this section fixes them first, with § 6.8's conventions (unmarked fields `string`, ids `u64`, times unix seconds, `?` = `optional`, fields numbered from 1 in the order listed, patches never re-send objects).
 
 **Objects**
 ```
@@ -677,7 +677,7 @@ None of them is a visibility change (§ 6.3). Retention pruning publishes nothin
 
 ### 6.10 Voice (M4)
 
-Voice channels, datagram routing, talk power, priority speaker, whisper, mute and deafen, move and disconnect, and temporary channels. The exact messages and numbers are `yapsta.proto`; this section fixes them first, with § 6.8's conventions. Datagrams themselves are § 6.4.
+Voice channels, datagram routing, talk power, priority speaker, whisper, mute and deafen, move and disconnect, and temporary channels. The exact messages and numbers are in `proto/`; this section fixes them first, with § 6.8's conventions. Datagrams themselves are § 6.4.
 
 **Objects**
 ```
@@ -749,7 +749,7 @@ The space says which style it is, and clients lay themselves out by it. M5 adds:
 - starter templates;
 - server-side enforcement of the switches.
 
-The exact messages and numbers are `yapsta.proto`; this section fixes them first, with § 6.8's conventions. (Protocol minors stop matching milestone numbers here: M5 is minor 5, and later milestones take later minors.)
+The exact messages and numbers are in `proto/`; this section fixes them first, with § 6.8's conventions. (Protocol minors stop matching milestone numbers here: M5 is minor 5, and later milestones take later minors.)
 
 **Objects**
 ```
@@ -886,7 +886,7 @@ In `COMMUNITY`, `announcements` and `rules` carry two overwrites:
 
 ### 6.12 Moderation (M6)
 
-Kick, ban, unban and timeout as commands; the audit log and the ban list as requests; and the reason a removal carries. The operator's side (the HTTP API, the operator CLI, backup, export and erasure) is § 6.13. The exact messages and numbers are `yapsta.proto`; this section fixes them first, with § 6.8's conventions.
+Kick, ban, unban and timeout as commands; the audit log and the ban list as requests; and the reason a removal carries. The operator's side (the HTTP API, the operator CLI, backup, export and erasure) is § 6.13. The exact messages and numbers are in `proto/`; this section fixes them first, with § 6.8's conventions.
 
 Moderation carries **no free text** in M6: no reason string, no note. Audit entries, close frames and `Error.message` hold ids, enums, numbers and times only (§ 7.1, § 7.6). A text reason can be added later, add-only. Bans are by identity (`account_id`) only; IP bans are an open question (§ 12.5).
 
