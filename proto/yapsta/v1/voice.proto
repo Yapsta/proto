@@ -1,0 +1,87 @@
+// Yapsta's native protocol, version 1 (docs/PROTOCOL.md § 6).
+//
+// Stable API from M1 on (§ 6.7): fields, numbers, types and enum values are only
+// ever added. Never renumber, retype or repurpose a field; never move a field into
+// or out of a oneof; retired numbers and names are `reserved`. Every enum's 0 is
+// `*_UNSPECIFIED`. Relays forward received bytes and never re-encode them.
+
+syntax = "proto3";
+
+package yapsta.v1;
+
+// Voice (§ 6.10). The datagrams themselves are not protobuf (§ 6.4, the
+// voice module).
+
+// An account's place in voice. channel_id 0 = not in voice (session_ref is
+// then 0 too).
+message VoiceState {
+  uint64 account_id = 1;
+  uint64 channel_id = 2;
+  // Minted on every join and move; never reused while the server runs.
+  uint32 session_ref = 3;
+  bool self_mute = 4;
+  bool self_deaf = 5;
+  bool server_mute = 6;
+  bool server_deaf = 7;
+  bool priority = 8;
+  // M8 (§ 6.15): the session takes in the channel's audio for more than
+  // listening. Set by the server for bots; declared by other sessions.
+  bool receiving_audio = 9;
+}
+
+// The account's whole state after a change, and the voice channel it was in
+// before (0 = none; 0 too in a copy for a session that cannot see it).
+message VoiceStateUpdated {
+  VoiceState state = 1;
+  uint64 previous_channel_id = 2;
+}
+
+// A session's own voice membership: the session_ref its datagrams carry and
+// the channel, or 0 and 0 once it is out of voice.
+message VoiceSession {
+  uint32 session_ref = 1;
+  uint64 channel_id = 2;
+}
+
+message JoinVoice {
+  uint64 channel_id = 1;
+  // A secret: 1-64 bytes, never logged.
+  optional string password = 2;
+}
+
+message LeaveVoice {}
+
+message SetVoiceState {
+  optional bool self_mute = 1;
+  optional bool self_deaf = 2;
+  optional bool priority = 3;
+  // M8 (§ 6.15): ignored for bots, whose value the server sets.
+  optional bool receiving_audio = 4;
+}
+
+message SetMemberVoice {
+  uint64 account_id = 1;
+  optional bool server_mute = 2;
+  optional bool server_deaf = 3;
+}
+
+message MoveMember {
+  uint64 account_id = 1;
+  uint64 channel_id = 2;
+}
+
+message DisconnectMember {
+  uint64 account_id = 1;
+}
+
+// list_id 1-8; at most 50 accounts, 10 channels and 10 roles (not @everyone).
+message SetWhisperList {
+  uint32 list_id = 1;
+  repeated uint64 account_ids = 2;
+  repeated uint64 channel_ids = 3;
+  repeated uint64 role_ids = 4;
+}
+
+message ClearWhisperList {
+  uint32 list_id = 1;
+}

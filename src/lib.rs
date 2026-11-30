@@ -10,7 +10,7 @@ pub mod frame;
 pub mod identity;
 pub mod voice;
 
-/// The generated messages of `proto/yapsta/v1/yapsta.proto`.
+/// The generated messages of `proto/yapsta/v1/*.proto` (package `yapsta.v1`).
 #[allow(
     clippy::large_enum_variant,
     reason = "generated oneofs, sized by their largest message (a snapshot beside an Ack); \
@@ -24,9 +24,22 @@ pub mod v1 {
     include!(concat!(env!("OUT_DIR"), "/yapsta.v1.rs"));
 }
 
-/// The `.proto` source this crate compiles (`proto/yapsta/v1/yapsta.proto`),
-/// for a consumer's tests that check names against the wire definition.
-pub const PROTO_SOURCE: &str = include_str!("../proto/yapsta/v1/yapsta.proto");
+/// The `.proto` source this crate compiles (`proto/yapsta/v1/*.proto`, in
+/// sorted order, each with its header and imports), for a consumer's tests
+/// that check names against the wire definition.
+pub const PROTO_SOURCE: &str = concat!(
+    include_str!("../proto/yapsta/v1/auth.proto"),
+    include_str!("../proto/yapsta/v1/bots.proto"),
+    include_str!("../proto/yapsta/v1/chat.proto"),
+    include_str!("../proto/yapsta/v1/common.proto"),
+    include_str!("../proto/yapsta/v1/dm.proto"),
+    include_str!("../proto/yapsta/v1/envelope.proto"),
+    include_str!("../proto/yapsta/v1/media.proto"),
+    include_str!("../proto/yapsta/v1/moderation.proto"),
+    include_str!("../proto/yapsta/v1/push.proto"),
+    include_str!("../proto/yapsta/v1/space.proto"),
+    include_str!("../proto/yapsta/v1/voice.proto"),
+);
 
 /// The committed wire surface (`tests/wire_surface.txt`, § 6.7): every field
 /// and enum value with its number and type, one per line, for a consumer's
@@ -517,7 +530,7 @@ mod kind_name_tests {
     /// sees on the wire, and no two kinds share or swap a name.
     #[test]
     fn command_kind_names_are_the_field_names() {
-        let proto = include_str!("../proto/yapsta/v1/yapsta.proto");
+        let proto = PROTO_SOURCE;
         let start = proto.find("message Command {").expect("Command");
         let oneof = &proto[start..];
         let oneof = &oneof[oneof.find("oneof kind {").expect("oneof kind")..];

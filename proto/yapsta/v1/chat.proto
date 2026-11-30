@@ -1,0 +1,388 @@
+// Yapsta's native protocol, version 1 (docs/PROTOCOL.md § 6).
+//
+// Stable API from M1 on (§ 6.7): fields, numbers, types and enum values are only
+// ever added. Never renumber, retype or repurpose a field; never move a field into
+// or out of a oneof; retired numbers and names are `reserved`. Every enum's 0 is
+// `*_UNSPECIFIED`. Relays forward received bytes and never re-encode them.
+
+syntax = "proto3";
+
+package yapsta.v1;
+
+// M3 (minor 3): text chat (§ 6.9). Ids uint64, times unix seconds; message ids
+// increase in commit order. User text here is data, never markup, and never
+// logged (§ 7.6).
+
+// Objects.
+
+message Message {
+  uint64 id = 1;
+  uint64 channel_id = 2;
+  // Set on a thread's messages: the thread's (root message's) id.
+  optional uint64 thread_id = 3;
+  // 0 = a deleted member (§ 7.3).
+  uint64 author_id = 4;
+  uint64 created_at = 5;
+  // Empty on a tombstone.
+  string content = 6;
+  optional uint64 reply_to = 7;
+  // Parsed by the server from content; never sent by clients.
+  Mentions mentions = 8;
+  repeated Attachment attachments = 9;
+  repeated ReactionCount reactions = 10;
+  optional uint64 edited_at = 11;
+  // A tombstone: no content, mentions, attachments or reactions.
+  bool deleted = 12;
+  bool pinned = 13;
+  // M8 (§ 6.15): set on a webhook's message, whose author_id is 0.
+  optional uint64 webhook_id = 14;
+  // The webhook's name when it posted: user text.
+  optional string webhook_name = 15;
+  // M10 (§ 6.17): set on a DM message, whose channel_id is 0. DM message ids
+  // are their own id space: key a DM message by (dm_id, id). Such a Message
+  // travels only in personal events and DM responses, never in an Event.
+  optional uint64 dm_id = 16;
+  // Minor 11 (§ 6.19), an MLS DM's message: the ciphertext (content empty),
+  // its clear kind and the epoch it was sent in.
+  bytes ciphertext = 17;
+  DmMessageKind dm_kind = 18;
+  uint64 mls_epoch = 19;
+  // On an MLS DM's message of kind DELETE, stored and in history: the
+  // server id of the message it dropped (its clear `delete_id`), so a
+  // receiver can check the delete's inner `target` (§ 6.19 "Content").
+  optional uint64 delete_id = 20;
+}
+
+message Mentions {
+  repeated uint64 account_ids = 1;
+  repeated uint64 role_ids = 2;
+  repeated uint64 channel_ids = 3;
+  bool everyone = 4;
+  bool here = 5;
+}
+
+// No file name, ever (§ 6.5).
+message Attachment {
+  uint64 id = 1;
+  // Sniffed by the server from the file's first bytes.
+  string media_type = 2;
+  uint64 size = 3;
+  // 0 when not an image.
+  uint32 width = 4;
+  uint32 height = 5;
+  bool has_thumbnail = 6;
+}
+
+message EmojiRef {
+  oneof emoji {
+    string unicode = 1;
+    uint64 custom_id = 2;
+  }
+}
+
+message ReactionCount {
+  EmojiRef emoji = 1;
+  uint32 count = 2;
+  // Whether the requester reacted: set in Responses only, false in events.
+  bool me = 3;
+}
+
+// Thread.id is its root message's id.
+message Thread {
+  uint64 id = 1;
+  uint64 channel_id = 2;
+  string name = 3;
+  bool archived = 4;
+  uint64 created_by = 5;
+  uint64 created_at = 6;
+}
+
+message CustomEmoji {
+  uint64 id = 1;
+  string name = 2;
+  // An attachment id, fetched with fetch_blob.
+  uint64 image_id = 3;
+  uint64 created_by = 4;
+}
+
+// Covers a channel together with its threads.
+message ReadState {
+  uint64 channel_id = 1;
+  // 0 = nothing read.
+  uint64 last_read_id = 2;
+  uint32 mention_count = 3;
+  // 0 = no message.
+  uint64 last_message_id = 4;
+}
+
+// Commands.
+
+message SendMessage {
+  uint64 channel_id = 1;
+  optional uint64 thread_id = 2;
+  string content = 3;
+  optional uint64 reply_to = 4;
+  // The sender's own pending attachments, at most 10.
+  repeated uint64 attachment_ids = 5;
+}
+
+message EditMessage {
+  uint64 message_id = 1;
+  string content = 2;
+}
+
+message DeleteMessage {
+  uint64 message_id = 1;
+}
+
+message AddReaction {
+  uint64 message_id = 1;
+  EmojiRef emoji = 2;
+}
+
+message RemoveReaction {
+  uint64 message_id = 1;
+  EmojiRef emoji = 2;
+  // Absent = the actor's own; another's needs MANAGE_MESSAGES.
+  optional uint64 account_id = 3;
+}
+
+message PinMessage {
+  uint64 message_id = 1;
+}
+
+message UnpinMessage {
+  uint64 message_id = 1;
+}
+
+message CreateThread {
+  uint64 message_id = 1;
+  string name = 2;
+}
+
+message UpdateThread {
+  uint64 thread_id = 1;
+  optional string name = 2;
+  optional bool archived = 3;
+}
+
+message MarkRead {
+  uint64 channel_id = 1;
+  // A message of the channel or its threads; 0 = nothing read.
+  uint64 message_id = 2;
+}
+
+message PokeMember {
+  uint64 account_id = 1;
+  optional string text = 2;
+}
+
+message CreateEmoji {
+  string name = 1;
+  // The actor's pending upload_image with purpose EMOJI.
+  uint64 image_id = 2;
+}
+
+message RenameEmoji {
+  uint64 emoji_id = 1;
+  string name = 2;
+}
+
+message DeleteEmoji {
+  uint64 emoji_id = 1;
+}
+
+// Requests.
+
+message MessageHistoryRequest {
+  uint64 channel_id = 1;
+  optional uint64 thread_id = 2;
+  // Absent = the newest messages.
+  oneof anchor {
+    uint64 before = 3;
+    uint64 after = 4;
+    uint64 around = 5;
+  }
+  // 1 to 100.
+  uint32 limit = 6;
+}
+
+message GetMessagesRequest {
+  // 1 to 100.
+  repeated uint64 message_ids = 1;
+}
+
+message ListPinsRequest {
+  uint64 channel_id = 1;
+}
+
+message ListThreadsRequest {
+  uint64 channel_id = 1;
+  bool archived = 2;
+  optional uint64 before_id = 3;
+  // 1 to 100.
+  uint32 limit = 4;
+}
+
+message SearchRequest {
+  string query = 1;
+  optional uint64 before_id = 2;
+  // 1 to 25.
+  uint32 limit = 3;
+}
+
+message UploadAttachmentRequest {
+  bytes data = 1;
+  // Minor 11 (§ 6.5, § 6.19): the bytes are a client-encrypted file for an
+  // MLS DM, stored as they are, never sniffed or thumbnailed.
+  bool encrypted = 2;
+}
+
+message FetchAttachmentRequest {
+  uint64 attachment_id = 1;
+  bool thumbnail = 2;
+}
+
+message AttachmentUrlRequest {
+  uint64 attachment_id = 1;
+  bool thumbnail = 2;
+}
+
+message UploadUrlRequest {
+  uint64 size = 1;
+  // As `UploadAttachmentRequest.encrypted`.
+  bool encrypted = 2;
+}
+
+// Responses.
+
+message MessageList {
+  repeated Message messages = 1;
+  bool has_more = 2;
+}
+
+message ThreadList {
+  repeated Thread threads = 1;
+  bool has_more = 2;
+}
+
+// A secret until it expires: never logged.
+message SignedUrl {
+  string url = 1;
+  uint64 expires_at = 2;
+}
+
+message UploadSlot {
+  uint64 attachment_id = 1;
+  // A secret until it expires: never logged.
+  string url = 2;
+  uint64 expires_at = 3;
+}
+
+// Typing.
+
+message StartTyping {
+  uint64 channel_id = 1;
+  optional uint64 thread_id = 2;
+  // M10 (§ 6.17): typing in a DM, with channel_id 0.
+  optional uint64 dm_id = 3;
+}
+
+// Events.
+
+message MessageCreated {
+  Message message = 1;
+}
+
+// An edit; the message's full form.
+message MessageUpdated {
+  Message message = 1;
+}
+
+message MessageDeleted {
+  uint64 channel_id = 1;
+  uint64 message_id = 2;
+}
+
+message ReactionAdded {
+  uint64 channel_id = 1;
+  uint64 message_id = 2;
+  EmojiRef emoji = 3;
+  uint64 account_id = 4;
+}
+
+message ReactionRemoved {
+  uint64 channel_id = 1;
+  uint64 message_id = 2;
+  EmojiRef emoji = 3;
+  uint64 account_id = 4;
+}
+
+message MessagePinned {
+  uint64 channel_id = 1;
+  uint64 message_id = 2;
+  uint64 pinned_by = 3;
+}
+
+message MessageUnpinned {
+  uint64 channel_id = 1;
+  uint64 message_id = 2;
+}
+
+message ThreadCreated {
+  Thread thread = 1;
+}
+
+message ThreadUpdated {
+  Thread thread = 1;
+}
+
+message EmojiCreated {
+  CustomEmoji emoji = 1;
+}
+
+message EmojiUpdated {
+  CustomEmoji emoji = 1;
+}
+
+message EmojiDeleted {
+  uint64 emoji_id = 1;
+}
+
+// Ephemerals.
+
+message Typing {
+  uint64 channel_id = 1;
+  optional uint64 thread_id = 2;
+  uint64 account_id = 3;
+  // M10 (§ 6.17): typing in a DM, with channel_id 0; minor-10 sessions only.
+  optional uint64 dm_id = 4;
+}
+
+message Poke {
+  uint64 from_account_id = 1;
+  string text = 2;
+}
+
+// M9 (§ 6.16): minor 9.
+message DeleteThread {
+  uint64 thread_id = 1;
+}
+
+message ThreadDeleted {
+  uint64 channel_id = 1;
+  uint64 thread_id = 2;
+}
+
+// An MLS DM message's clear kind (§ 6.19); a client skips an unknown one.
+// Each matches one body of the `DmContent` inside the ciphertext.
+enum DmMessageKind {
+  DM_MESSAGE_KIND_UNSPECIFIED = 0;
+  DM_MESSAGE_KIND_MESSAGE = 1;
+  DM_MESSAGE_KIND_EDIT = 2;
+  DM_MESSAGE_KIND_DELETE = 3;
+  DM_MESSAGE_KIND_REACTION = 4;
+  // A group DM's name, set by a member (§ 6.19 "Content"); never in live
+  // mode.
+  DM_MESSAGE_KIND_GROUP_NAME = 5;
+}

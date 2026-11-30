@@ -14,6 +14,13 @@ other release (README.md, Versioning).
   the account takes the lookup grant for its device list and KeyPackages
   with `reserve_dm` first, which `add_dm_member` does not use. Documents
   the existing rule; no wire change.
+- The schema is split by domain into `proto/yapsta/v1/*.proto` (envelope,
+  common, auth, space, chat, voice, moderation, media, bots, dm, push), all
+  in package `yapsta.v1`. The generated code is the same; no wire or API
+  change. `PROTO_SOURCE` holds the same definitions, file by file, with
+  each file's import lines.
+- The repository adopts the shared code-structure standard: a file-size
+  check in CI, pedantic-lite lints and `missing_docs`.
 
 ## [1.11.5] - 2026-11-30
 

@@ -1,0 +1,102 @@
+// Yapsta's native protocol, version 1 (docs/PROTOCOL.md § 6).
+//
+// Stable API from M1 on (§ 6.7): fields, numbers, types and enum values are only
+// ever added. Never renumber, retype or repurpose a field; never move a field into
+// or out of a oneof; retired numbers and names are `reserved`. Every enum's 0 is
+// `*_UNSPECIFIED`. Relays forward received bytes and never re-encode them.
+
+syntax = "proto3";
+
+package yapsta.v1;
+
+// M7 (§ 6.6): screen share and camera through the server's SFU.
+
+enum MediaKind {
+  MEDIA_KIND_UNSPECIFIED = 0;
+  // A screen: video, plus its audio when the publisher shares it.
+  MEDIA_KIND_SCREEN = 1;
+  // A camera: video only.
+  MEDIA_KIND_CAMERA = 2;
+}
+
+// One published stream. Ids come from one server-wide counter, from 1, never
+// reused while the process runs; never stored.
+message MediaTrack {
+  uint64 media_id = 1;
+  uint64 account_id = 2;
+  uint64 channel_id = 3;
+  MediaKind kind = 4;
+}
+
+message TurnCredentials {
+  repeated string urls = 1;
+  // Secrets: Debug shows their length only.
+  string username = 2;
+  string password = 3;
+  // Unix seconds.
+  uint64 expires_at = 4;
+}
+
+enum MediaEndReason {
+  MEDIA_END_REASON_UNSPECIFIED = 0;
+  MEDIA_END_REASON_LEFT = 1;
+  MEDIA_END_REASON_PERMISSION = 2;
+  MEDIA_END_REASON_MODERATION = 3;
+  MEDIA_END_REASON_FAILED = 4;
+  MEDIA_END_REASON_TRACK_ENDED = 5;
+}
+
+// SDP carries addresses and ICE credentials: Debug shows its length only.
+message PublishMedia {
+  MediaKind kind = 1;
+  // At most 16,384 bytes.
+  string sdp_offer = 2;
+}
+
+message UnpublishMedia {
+  uint64 media_id = 1;
+}
+
+message SubscribeMedia {
+  uint64 media_id = 1;
+}
+
+message AnswerMedia {
+  uint64 subscription_id = 1;
+  // At most 16,384 bytes.
+  string sdp_answer = 2;
+}
+
+message UnsubscribeMedia {
+  uint64 subscription_id = 1;
+}
+
+message MediaPublished {
+  uint64 media_id = 1;
+  string sdp_answer = 2;
+}
+
+message MediaOffer {
+  uint64 subscription_id = 1;
+  uint64 media_id = 2;
+  string sdp_offer = 3;
+}
+
+message TurnCredentialsRequest {}
+
+message MediaTrackAdded {
+  MediaTrack track = 1;
+}
+
+message MediaTrackRemoved {
+  uint64 media_id = 1;
+}
+
+// A MediaEnded without a target is ignored by clients.
+message MediaEnded {
+  oneof target {
+    uint64 media_id = 1;
+    uint64 subscription_id = 2;
+  }
+  MediaEndReason reason = 3;
+}

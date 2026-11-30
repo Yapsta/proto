@@ -1,0 +1,169 @@
+// Yapsta's native protocol, version 1 (docs/PROTOCOL.md § 6).
+//
+// Stable API from M1 on (§ 6.7): fields, numbers, types and enum values are only
+// ever added. Never renumber, retype or repurpose a field; never move a field into
+// or out of a oneof; retired numbers and names are `reserved`. Every enum's 0 is
+// `*_UNSPECIFIED`. Relays forward received bytes and never re-encode them.
+
+syntax = "proto3";
+
+package yapsta.v1;
+
+// --- M8: bots (§ 6.15) ---
+
+// A bot of the space, as `bot_list` and `create_bot` show it: never its seed
+// or key.
+message Bot {
+  uint64 account_id = 1;
+  // The bot's current display name: user text.
+  string name = 2;
+  // Unix seconds.
+  uint64 created_at = 3;
+  // The member who created it.
+  uint64 created_by = 4;
+}
+
+// `create_bot` and `rotate_bot`: the bot and its seed, a secret returned once.
+message BotCreated {
+  Bot bot = 1;
+  // 52 lowercase base32 characters (32 bytes, no padding).
+  string seed = 2;
+}
+
+message BotList {
+  // Newest first (`created_at`, then `account_id`, descending).
+  repeated Bot bots = 1;
+}
+
+message CreateBot {
+  // The display-name rules (§ 6.8).
+  string name = 1;
+}
+
+message RotateBot {
+  uint64 account_id = 1;
+}
+
+message DeleteBot {
+  uint64 account_id = 1;
+}
+
+message BotListRequest {}
+
+// --- M8: slash commands and webhooks (§ 6.15) ---
+
+enum CommandOptionKind {
+  COMMAND_OPTION_KIND_UNSPECIFIED = 0;
+  COMMAND_OPTION_KIND_STRING = 1;
+  COMMAND_OPTION_KIND_INTEGER = 2;
+  COMMAND_OPTION_KIND_BOOLEAN = 3;
+  COMMAND_OPTION_KIND_MEMBER = 4;
+  COMMAND_OPTION_KIND_CHANNEL = 5;
+}
+
+message CommandOption {
+  // 1-32 bytes of a-z, 0-9, _ and -; unique within the command.
+  string name = 1;
+  // 1-100 bytes, the display-name rules: user text.
+  string description = 2;
+  CommandOptionKind kind = 3;
+  // Required options come before optional ones.
+  bool required = 4;
+}
+
+message SlashCommand {
+  // 1-32 bytes of a-z, 0-9, _ and -; unique within the set.
+  string name = 1;
+  // 1-100 bytes, the display-name rules: user text.
+  string description = 2;
+  // At most 10.
+  repeated CommandOption options = 3;
+}
+
+// `command_list`: one bot's set, in registration order.
+message CommandList {
+  uint64 bot_account_id = 1;
+  repeated SlashCommand commands = 2;
+}
+
+// One option of an invocation: user text, never stored or logged.
+message CommandOptionValue {
+  string name = 1;
+  oneof value {
+    // STRING: 1-1,000 bytes.
+    string text = 2;
+    sint64 integer = 3;
+    bool boolean = 4;
+    // MEMBER.
+    uint64 account_id = 5;
+    // CHANNEL.
+    uint64 channel_id = 6;
+  }
+}
+
+// To the bot's session: a member invoked one of its commands.
+message Interaction {
+  uint64 invoker_id = 1;
+  uint64 channel_id = 2;
+  string name = 3;
+  repeated CommandOptionValue options = 4;
+}
+
+// Payload-free apart from the bot: clients fetch its set with command_list.
+message CommandsUpdated {
+  uint64 bot_account_id = 1;
+}
+
+// An incoming webhook, as listed: never its token.
+message Webhook {
+  uint64 id = 1;
+  // A text channel.
+  uint64 channel_id = 2;
+  // The display-name rules: user text.
+  string name = 3;
+  uint64 created_by = 4;
+  // Unix seconds.
+  uint64 created_at = 5;
+}
+
+// `create_webhook`: the webhook and its token, a secret returned once.
+message WebhookCreated {
+  Webhook webhook = 1;
+  // `<id>.<secret>`: 16 hex characters, a dot, 26 base32 characters.
+  string token = 2;
+}
+
+message WebhookList {
+  // By id ascending.
+  repeated Webhook webhooks = 1;
+}
+
+// A bot session's whole set of commands; an empty list removes them all.
+message RegisterCommands {
+  // At most 50.
+  repeated SlashCommand commands = 1;
+}
+
+message InvokeCommand {
+  uint64 bot_account_id = 1;
+  uint64 channel_id = 2;
+  string name = 3;
+  repeated CommandOptionValue options = 4;
+}
+
+message CreateWebhook {
+  // A text channel.
+  uint64 channel_id = 1;
+  // The display-name rules (§ 6.8).
+  string name = 2;
+}
+
+message DeleteWebhook {
+  uint64 webhook_id = 1;
+}
+
+message CommandListRequest {
+  uint64 bot_account_id = 1;
+}
+
+message WebhookListRequest {}

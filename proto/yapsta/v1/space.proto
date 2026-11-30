@@ -1,0 +1,570 @@
+// Yapsta's native protocol, version 1 (docs/PROTOCOL.md § 6).
+//
+// Stable API from M1 on (§ 6.7): fields, numbers, types and enum values are only
+// ever added. Never renumber, retype or repurpose a field; never move a field into
+// or out of a oneof; retired numbers and names are `reserved`. Every enum's 0 is
+// `*_UNSPECIFIED`. Relays forward received bytes and never re-encode them.
+
+syntax = "proto3";
+
+package yapsta.v1;
+
+import "yapsta/v1/chat.proto";
+import "yapsta/v1/moderation.proto";
+
+message MemberJoined {
+  Member member = 1;
+}
+
+// The snapshot form leaves out bio and pronouns (§ 6.8).
+message Member {
+  uint64 account_id = 1;
+  // Unix seconds.
+  uint64 joined_at = 2;
+  // M2 (§ 6.8).
+  optional string nickname = 3;
+  // Never lists @everyone; at most 50.
+  repeated uint64 role_ids = 4;
+  string display_name = 5;
+  optional uint64 avatar_id = 6;
+  string bio = 7;
+  string pronouns = 8;
+  // M6 (§ 6.12), in both forms: present while the timeout is in the future
+  // when the message is built. Clients compare it with their clock.
+  optional uint64 timeout_until = 9;
+  // M8 (§ 6.15), in both forms: the account is a bot.
+  bool bot = 10;
+}
+
+enum PresenceStatus {
+  PRESENCE_STATUS_UNSPECIFIED = 0;
+  // Only ever seen by others; invalid in SetPresence.
+  PRESENCE_STATUS_OFFLINE = 1;
+  PRESENCE_STATUS_ONLINE = 2;
+  PRESENCE_STATUS_IDLE = 3;
+  PRESENCE_STATUS_DND = 4;
+  PRESENCE_STATUS_INVISIBLE = 5;
+}
+
+message PresenceUpdate {
+  uint64 account_id = 1;
+  PresenceStatus status = 2;
+  // At most 128 bytes of UTF-8.
+  string custom_status = 3;
+}
+
+message SetPresence {
+  optional PresenceStatus status = 1;
+  optional bool afk = 2;
+  // Empty clears it.
+  optional string custom_status = 3;
+}
+
+message Resumed {
+  // Current presence of online members; ephemeral events are not replayed.
+  repeated PresenceUpdate presences = 1;
+  // M3 (§ 6.9): read states travel as ephemerals, so they are not replayed.
+  repeated ReadState read_states = 2;
+}
+
+message Ack {}
+
+message Ping {}
+
+// M2 (minor 2): community management (§ 6.8).
+//
+// Ids are uint64; positions, counts, seconds, colours and powers uint32;
+// permission sets fixed64 bitfields of `Permission`; times unix seconds.
+// Update commands are patches: an absent optional field stays as it is.
+
+// Value N is bit N - 1 of a permission set (§ 8.3). Bits are stable API.
+enum Permission {
+  PERMISSION_UNSPECIFIED = 0;
+  // General.
+  PERMISSION_VIEW_CHANNEL = 1;
+  PERMISSION_MANAGE_CHANNELS = 2;
+  PERMISSION_MANAGE_ROLES = 3;
+  PERMISSION_MANAGE_EMOJI = 4;
+  PERMISSION_MANAGE_WEBHOOKS = 5;
+  PERMISSION_VIEW_AUDIT_LOG = 6;
+  PERMISSION_MANAGE_SPACE = 7;
+  PERMISSION_CREATE_INVITES = 8;
+  PERMISSION_MANAGE_INVITES = 9;
+  PERMISSION_CHANGE_NICKNAME = 10;
+  PERMISSION_MANAGE_NICKNAMES = 11;
+  PERMISSION_KICK_MEMBERS = 12;
+  PERMISSION_BAN_MEMBERS = 13;
+  PERMISSION_TIMEOUT_MEMBERS = 14;
+  PERMISSION_ADMINISTRATOR = 15;
+  // Text.
+  PERMISSION_SEND_MESSAGES = 16;
+  PERMISSION_SEND_IN_THREADS = 17;
+  PERMISSION_CREATE_THREADS = 18;
+  PERMISSION_MANAGE_THREADS = 19;
+  PERMISSION_READ_HISTORY = 20;
+  PERMISSION_ATTACH_FILES = 21;
+  PERMISSION_ADD_REACTIONS = 22;
+  PERMISSION_USE_CUSTOM_EMOJI = 23;
+  PERMISSION_MENTION_EVERYONE = 24;
+  PERMISSION_MENTION_ROLES = 25;
+  PERMISSION_MANAGE_MESSAGES = 26;
+  PERMISSION_POKE = 27;
+  PERMISSION_USE_COMMANDS = 28;
+  // Voice.
+  PERMISSION_CONNECT = 29;
+  PERMISSION_SPEAK = 30;
+  PERMISSION_VIDEO = 31;
+  PERMISSION_SCREEN_SHARE = 32;
+  PERMISSION_WHISPER = 33;
+  PERMISSION_USE_VOICE_ACTIVITY = 34;
+  PERMISSION_PRIORITY_SPEAKER = 35;
+  PERMISSION_MUTE_MEMBERS = 36;
+  PERMISSION_DEAFEN_MEMBERS = 37;
+  PERMISSION_MOVE_MEMBERS = 38;
+  PERMISSION_JOIN_FULL_CHANNEL = 39;
+  PERMISSION_BYPASS_CHANNEL_PASSWORD = 40;
+  PERMISSION_CREATE_TEMP_CHANNEL = 41;
+}
+
+// Objects. The snapshot form leaves out the fields marked "full form only".
+
+message Space {
+  // 0 = no owner.
+  uint64 owner_account_id = 1;
+  string name = 2;
+  // Full form only.
+  string description = 3;
+  // Full form only.
+  string rules = 4;
+  optional uint64 icon_id = 5;
+  // M5 (§ 6.11), in both forms. Never UNSPECIFIED from a server.
+  SpaceStyle style = 6;
+  bool lobby_on_connect = 7;
+  bool threads = 8;
+  bool reactions = 9;
+  // Presentation only: whether clients show a member panel.
+  bool member_list = 10;
+  VoiceChatAccess voice_chat_access = 11;
+  // Formed per recipient: absent without VIEW_CHANNEL on it.
+  optional uint64 default_voice_channel = 12;
+  // M7 (§ 6.14): INVITE_ONLY or OPEN, and the roles an open join gives
+  // (ascending, never @everyone).
+  JoinPolicy join_policy = 13;
+  repeated uint64 open_join_role_ids = 14;
+  // Minor 11 (§ 6.17, "DM modes"), in both forms. Set by the server's
+  // admin, never by a command.
+  DmMode dm_mode = 15;
+  // Minor 11 (§ 6.17, "DM retention"), in both forms: how many days the
+  // server keeps DM messages; 0 = forever. Absent from a server that does
+  // not say. Server configuration, never set by a command.
+  optional uint32 dm_retention_days = 16;
+}
+
+// M5 (§ 6.11): how a space is run; clients lay themselves out by it.
+enum SpaceStyle {
+  SPACE_STYLE_UNSPECIFIED = 0;
+  SPACE_STYLE_VOICE_FIRST = 1;
+  SPACE_STYLE_TEXT_FIRST = 2;
+}
+
+// M7 (§ 6.14). The server sends INVITE_ONLY or OPEN, never UNSPECIFIED; a
+// client treats UNSPECIFIED or an unknown value as INVITE_ONLY.
+enum JoinPolicy {
+  JOIN_POLICY_UNSPECIFIED = 0;
+  JOIN_POLICY_INVITE_ONLY = 1;
+  JOIN_POLICY_OPEN = 2;
+}
+
+// Minor 11 (§ 6.17, "DM modes"): how DMs work on this server. A client
+// reads UNSPECIFIED as STORED and an unknown value as OFF.
+enum DmMode {
+  DM_MODE_UNSPECIFIED = 0;
+  DM_MODE_OFF = 1;
+  DM_MODE_LIVE = 2;
+  DM_MODE_STORED = 3;
+}
+
+// M5 (§ 6.11): who reads a voice channel's chat.
+enum VoiceChatAccess {
+  VOICE_CHAT_ACCESS_UNSPECIFIED = 0;
+  VOICE_CHAT_ACCESS_MEMBERS_IN_CHANNEL = 1;
+  VOICE_CHAT_ACCESS_CHANNEL_VIEWERS = 2;
+}
+
+// M5 (§ 6.11): the starter templates `apply_template` adds.
+enum StarterTemplate {
+  STARTER_TEMPLATE_UNSPECIFIED = 0;
+  STARTER_TEMPLATE_GAMING = 1;
+  STARTER_TEMPLATE_COMMUNITY = 2;
+  STARTER_TEMPLATE_SMALL_TEAM = 3;
+}
+
+enum ChannelKind {
+  CHANNEL_KIND_UNSPECIFIED = 0;
+  CHANNEL_KIND_CATEGORY = 1;
+  CHANNEL_KIND_TEXT = 2;
+  CHANNEL_KIND_VOICE = 3;
+}
+
+message Channel {
+  uint64 id = 1;
+  ChannelKind kind = 2;
+  optional uint64 parent_id = 3;
+  uint32 position = 4;
+  string name = 5;
+  // Full form only.
+  string topic = 6;
+  uint32 slowmode_secs = 7;
+  // 0 = no limit.
+  uint32 max_members = 8;
+  bool has_password = 9;
+  bool age_restricted = 10;
+  uint32 needed_talk_power = 11;
+  // Bit/s; 0 = the codec default.
+  uint32 max_bitrate = 12;
+  // Only in the snapshot and get_channel.
+  repeated Overwrite overwrites = 13;
+  // M3 (§ 6.9), text channels: 0 = keep messages forever, else days.
+  uint32 retention_days = 14;
+  // Messages are kept only resume_ring_secs.
+  bool no_history = 15;
+  // M4 (§ 6.10), voice channels: deleted once empty for 60 s.
+  bool temporary = 16;
+}
+
+message Role {
+  uint64 id = 1;
+  string name = 2;
+  // 0xRRGGBB; 0 = none.
+  uint32 color = 3;
+  uint32 position = 4;
+  bool hoist = 5;
+  fixed64 permissions = 6;
+  uint32 talk_power = 7;
+}
+
+message Overwrite {
+  uint64 channel_id = 1;
+  oneof target {
+    uint64 role_id = 2;
+    uint64 account_id = 3;
+  }
+  fixed64 allow = 4;
+  fixed64 deny = 5;
+}
+
+message Invite {
+  uint64 id = 1;
+  uint64 created_by = 2;
+  uint64 created_at = 3;
+  optional uint64 expires_at = 4;
+  optional uint32 max_uses = 5;
+  uint32 uses = 6;
+  repeated uint64 role_ids = 7;
+}
+
+message BlobData {
+  uint64 blob_id = 1;
+  string media_type = 2;
+  bytes data = 3;
+}
+
+message ChannelPermissions {
+  uint64 channel_id = 1;
+  fixed64 permissions = 2;
+}
+
+// Events (§ 6.3).
+
+message SpaceUpdated {
+  Space space = 1;
+}
+
+message ChannelCreated {
+  Channel channel = 1;
+}
+
+message ChannelUpdated {
+  Channel channel = 1;
+}
+
+message ChannelDeleted {
+  uint64 channel_id = 1;
+}
+
+message RoleCreated {
+  Role role = 1;
+}
+
+message RoleUpdated {
+  Role role = 1;
+}
+
+message RoleDeleted {
+  uint64 role_id = 1;
+}
+
+message OverwriteSet {
+  Overwrite overwrite = 1;
+}
+
+message OverwriteDeleted {
+  uint64 channel_id = 1;
+  oneof target {
+    uint64 role_id = 2;
+    uint64 account_id = 3;
+  }
+}
+
+message MemberUpdated {
+  Member member = 1;
+}
+
+message MemberRemoved {
+  uint64 account_id = 1;
+  // M6 (§ 6.12). Never UNSPECIFIED from an M6 server; UNSPECIFIED or an
+  // unknown value means "removed", reason unknown.
+  MemberRemovedReason reason = 2;
+}
+
+// A non-member's redemption, or from minor 6 a member's claim code while the
+// space has no owner (§ 6.2). Codes are secrets: never logged.
+message Redeem {
+  oneof code {
+    string claim_code = 1;
+    string invite_code = 2;
+    // M7 (§ 6.14): join a space whose owner opened it.
+    OpenJoin open_join = 3;
+  }
+}
+
+// M7 (§ 6.14): no fields; its presence in Redeem.code is the request.
+message OpenJoin {}
+
+message GetSpace {}
+
+message UpdateSpace {
+  optional string name = 1;
+  optional string description = 2;
+  optional string rules = 3;
+  // M5 (§ 6.11).
+  optional SpaceStyle style = 4;
+  optional bool lobby_on_connect = 5;
+  optional bool threads = 6;
+  optional bool reactions = 7;
+  optional bool member_list = 8;
+  optional VoiceChatAccess voice_chat_access = 9;
+  // 0 clears the default channel.
+  optional uint64 default_voice_channel = 10;
+  // M7 (§ 6.14).
+  optional JoinPolicy join_policy = 11;
+  // Present and empty: no roles. Absent: unchanged.
+  optional RoleIdList open_join_role_ids = 12;
+}
+
+// M7 (§ 6.14): wraps a role list in a patch, so absent and empty differ.
+message RoleIdList {
+  repeated uint64 role_ids = 1;
+}
+
+message SetSpaceIcon {
+  // Absent clears it.
+  optional uint64 blob_id = 1;
+}
+
+message FetchSpaceIcon {}
+
+message CreateChannel {
+  ChannelKind kind = 1;
+  optional uint64 parent_id = 2;
+  optional uint32 position = 3;
+  string name = 4;
+  optional string topic = 5;
+  optional uint32 slowmode_secs = 6;
+  optional uint32 max_members = 7;
+  optional bool age_restricted = 8;
+  optional uint32 needed_talk_power = 9;
+  optional uint32 max_bitrate = 10;
+  // M3 (§ 6.9), text channels.
+  optional uint32 retention_days = 11;
+  optional bool no_history = 12;
+  // M4 (§ 6.10): a temporary voice channel; needs CREATE_TEMP_CHANNEL.
+  optional bool temporary = 13;
+}
+
+message UpdateChannel {
+  uint64 channel_id = 1;
+  optional string name = 2;
+  optional string topic = 3;
+  optional uint32 slowmode_secs = 4;
+  optional uint32 max_members = 5;
+  optional bool age_restricted = 6;
+  optional uint32 needed_talk_power = 7;
+  optional uint32 max_bitrate = 8;
+  // M3 (§ 6.9), text channels.
+  optional uint32 retention_days = 9;
+  optional bool no_history = 10;
+}
+
+message MoveChannel {
+  uint64 channel_id = 1;
+  // Absent = top level.
+  optional uint64 parent_id = 2;
+  uint32 position = 3;
+}
+
+message DeleteChannel {
+  uint64 channel_id = 1;
+}
+
+message SetChannelPassword {
+  uint64 channel_id = 1;
+  // A secret. Absent clears it.
+  optional string password = 2;
+}
+
+message GetChannel {
+  uint64 channel_id = 1;
+}
+
+message CreateRole {
+  string name = 1;
+  optional uint32 color = 2;
+  optional bool hoist = 3;
+  optional fixed64 permissions = 4;
+  optional uint32 talk_power = 5;
+}
+
+message UpdateRole {
+  uint64 role_id = 1;
+  optional string name = 2;
+  optional uint32 color = 3;
+  optional bool hoist = 4;
+  optional fixed64 permissions = 5;
+  optional uint32 talk_power = 6;
+}
+
+message MoveRole {
+  uint64 role_id = 1;
+  uint32 position = 2;
+}
+
+message DeleteRole {
+  uint64 role_id = 1;
+}
+
+message AddMemberRole {
+  uint64 account_id = 1;
+  uint64 role_id = 2;
+}
+
+message RemoveMemberRole {
+  uint64 account_id = 1;
+  uint64 role_id = 2;
+}
+
+message SetOverwrite {
+  Overwrite overwrite = 1;
+}
+
+message DeleteOverwrite {
+  uint64 channel_id = 1;
+  oneof target {
+    uint64 role_id = 2;
+    uint64 account_id = 3;
+  }
+}
+
+message GetMember {
+  uint64 account_id = 1;
+}
+
+message UpdateProfile {
+  optional string display_name = 1;
+  optional string bio = 2;
+  optional string pronouns = 3;
+}
+
+message SetAvatar {
+  // Absent clears it.
+  optional uint64 blob_id = 1;
+}
+
+message SetNickname {
+  uint64 account_id = 1;
+  // Absent clears it.
+  optional string nickname = 2;
+}
+
+message CreateInvite {
+  // Absent = never expires.
+  optional uint32 expires_in_secs = 1;
+  optional uint32 max_uses = 2;
+  repeated uint64 role_ids = 3;
+}
+
+message ListInvites {}
+
+message RevokeInvite {
+  uint64 invite_id = 1;
+}
+
+message TransferMember {
+  uint64 from_account_id = 1;
+  uint64 to_account_id = 2;
+}
+
+message TransferOwnership {
+  uint64 to_account_id = 1;
+}
+
+message InviteCreated {
+  Invite invite = 1;
+  // A secret, returned once.
+  string code = 2;
+}
+
+message InviteList {
+  repeated Invite invites = 1;
+}
+
+message MemberPageRequest {
+  optional uint64 after_account_id = 1;
+  // 1 to 1,000.
+  uint32 limit = 2;
+}
+
+message FetchBlobRequest {
+  uint64 blob_id = 1;
+}
+
+message UploadImageRequest {
+  bytes data = 1;
+  // M3 (§ 6.5, § 6.9). UNSPECIFIED means AVATAR.
+  ImagePurpose purpose = 2;
+}
+
+enum ImagePurpose {
+  IMAGE_PURPOSE_UNSPECIFIED = 0;
+  // Re-encoded to at most 512 x 512 px: avatars and the space icon.
+  IMAGE_PURPOSE_AVATAR = 1;
+  // Re-encoded to at most 128 x 128 px: custom emoji.
+  IMAGE_PURPOSE_EMOJI = 2;
+}
+
+message MemberPage {
+  // Snapshot form, by ascending account_id, online and offline.
+  repeated Member members = 1;
+  bool has_more = 2;
+  // The online ones' presence.
+  repeated PresenceUpdate presences = 3;
+}
+
+message Uploaded {
+  uint64 blob_id = 1;
+}
+
+// M5 (§ 6.11): adds a template's channels, roles and overwrites; removes nothing.
+message ApplyTemplate {
+  StarterTemplate template = 1;
+}

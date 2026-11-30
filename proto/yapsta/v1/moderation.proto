@@ -1,0 +1,152 @@
+// Yapsta's native protocol, version 1 (docs/PROTOCOL.md § 6).
+//
+// Stable API from M1 on (§ 6.7): fields, numbers, types and enum values are only
+// ever added. Never renumber, retype or repurpose a field; never move a field into
+// or out of a oneof; retired numbers and names are `reserved`. Every enum's 0 is
+// `*_UNSPECIFIED`. Relays forward received bytes and never re-encode them.
+
+syntax = "proto3";
+
+package yapsta.v1;
+
+// M6 (minor 6): moderation (§ 6.12). No free text: audit entries, bans and
+// these commands hold ids, enums, numbers and times only (§ 7.1, § 7.6).
+
+// Objects.
+
+// Why a member was removed (`MemberRemoved.reason`).
+enum MemberRemovedReason {
+  MEMBER_REMOVED_REASON_UNSPECIFIED = 0;
+  // A member transfer (§ 6.8).
+  MEMBER_REMOVED_REASON_TRANSFERRED = 1;
+  // A kick, or an erasure (§ 6.13).
+  MEMBER_REMOVED_REASON_KICKED = 2;
+  MEMBER_REMOVED_REASON_BANNED = 3;
+}
+
+// Who did an audited action.
+enum ActorKind {
+  ACTOR_KIND_UNSPECIFIED = 0;
+  ACTOR_KIND_MEMBER = 1;
+  // The operator CLI or the HTTP API (§ 6.13): no account.
+  ACTOR_KIND_OPERATOR = 2;
+}
+
+// What an audit entry records; § 6.12 lists the fields each one fills.
+enum AuditAction {
+  AUDIT_ACTION_UNSPECIFIED = 0;
+  AUDIT_ACTION_TRANSFER_MEMBER = 1;
+  AUDIT_ACTION_TRANSFER_OWNERSHIP = 2;
+  AUDIT_ACTION_KICK = 3;
+  AUDIT_ACTION_BAN = 4;
+  AUDIT_ACTION_UNBAN = 5;
+  AUDIT_ACTION_TIMEOUT_SET = 6;
+  AUDIT_ACTION_TIMEOUT_CLEAR = 7;
+  AUDIT_ACTION_EXPORT = 8;
+  AUDIT_ACTION_ERASE = 9;
+  AUDIT_ACTION_BACKUP = 10;
+  AUDIT_ACTION_RESTORE = 11;
+  AUDIT_ACTION_ADMIN_TOKEN_CREATE = 12;
+  AUDIT_ACTION_ADMIN_TOKEN_REVOKE = 13;
+  AUDIT_ACTION_RESET_OWNER = 14;
+  // M7 (§ 6.14).
+  AUDIT_ACTION_JOIN_POLICY_CHANGED = 15;
+  AUDIT_ACTION_OPEN_JOIN_ROLES_CHANGED = 16;
+  // M8 (§ 6.15).
+  AUDIT_ACTION_BOT_CREATE = 17;
+  AUDIT_ACTION_BOT_ROTATE = 18;
+  AUDIT_ACTION_BOT_DELETE = 19;
+  AUDIT_ACTION_WEBHOOK_CREATE = 20;
+  AUDIT_ACTION_WEBHOOK_DELETE = 21;
+  // M9 (§ 6.16): management actions.
+  AUDIT_ACTION_ROLE_CREATE = 22;
+  AUDIT_ACTION_ROLE_UPDATE = 23;
+  AUDIT_ACTION_ROLE_MOVE = 24;
+  AUDIT_ACTION_ROLE_DELETE = 25;
+  AUDIT_ACTION_MEMBER_ROLE_ADD = 26;
+  AUDIT_ACTION_MEMBER_ROLE_REMOVE = 27;
+  AUDIT_ACTION_OVERWRITE_SET = 28;
+  AUDIT_ACTION_OVERWRITE_DELETE = 29;
+  AUDIT_ACTION_CHANNEL_CREATE = 30;
+  AUDIT_ACTION_CHANNEL_UPDATE = 31;
+  AUDIT_ACTION_CHANNEL_MOVE = 32;
+  AUDIT_ACTION_CHANNEL_DELETE = 33;
+  AUDIT_ACTION_INVITE_CREATE = 34;
+  AUDIT_ACTION_INVITE_REVOKE = 35;
+  AUDIT_ACTION_THREAD_DELETE = 36;
+  AUDIT_ACTION_TEMPLATE_APPLY = 37;
+  // Minor 11 (§ 6.17, "DM modes").
+  AUDIT_ACTION_DM_MODE_CHANGED = 38;
+}
+
+message AuditEntry {
+  uint64 id = 1;
+  // Unix seconds.
+  uint64 at = 2;
+  ActorKind actor_kind = 3;
+  // Set exactly when actor_kind is MEMBER.
+  optional uint64 actor_account_id = 4;
+  AuditAction action = 5;
+  optional uint64 target_account_id = 6;
+  optional uint64 other_account_id = 7;
+  optional uint64 value = 8;
+}
+
+// A ban is by identity only.
+message Ban {
+  uint64 account_id = 1;
+  // Unix seconds.
+  uint64 created_at = 2;
+}
+
+// Commands.
+
+message KickMember {
+  uint64 account_id = 1;
+}
+
+message BanMember {
+  uint64 account_id = 1;
+}
+
+message UnbanMember {
+  uint64 account_id = 1;
+}
+
+message TimeoutMember {
+  uint64 account_id = 1;
+  // Unix seconds, at most 28 days ahead; absent clears the timeout.
+  optional uint64 until = 2;
+}
+
+// Requests.
+
+message AuditPageRequest {
+  // Entries with an id below this; absent = from the newest.
+  optional uint64 before = 1;
+  // 1 to 100.
+  uint32 limit = 2;
+  // Only this action; UNSPECIFIED or an unknown value is INVALID.
+  optional AuditAction action = 3;
+}
+
+message BanListRequest {
+  // Bans with an account_id below this; absent = from the highest.
+  optional uint64 before = 1;
+  // 1 to 100.
+  uint32 limit = 2;
+}
+
+// Responses.
+
+message AuditPage {
+  // Newest first.
+  repeated AuditEntry entries = 1;
+  bool has_more = 2;
+}
+
+message BanPage {
+  // By descending account_id.
+  repeated Ban bans = 1;
+  bool has_more = 2;
+}

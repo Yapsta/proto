@@ -1,0 +1,457 @@
+// Yapsta's native protocol, version 1 (docs/PROTOCOL.md § 6).
+//
+// Stable API from M1 on (§ 6.7): fields, numbers, types and enum values are only
+// ever added. Never renumber, retype or repurpose a field; never move a field into
+// or out of a oneof; retired numbers and names are `reserved`. Every enum's 0 is
+// `*_UNSPECIFIED`. Relays forward received bytes and never re-encode them.
+
+syntax = "proto3";
+
+package yapsta.v1;
+
+import "yapsta/v1/chat.proto";
+import "yapsta/v1/common.proto";
+
+// M10: DMs and the personal stream (§ 6.3, § 6.17). Fields are numbered from
+// 1 in the order § 6.17 lists them (§ 6.8).
+
+enum DmKind {
+  DM_KIND_UNSPECIFIED = 0;
+  DM_KIND_ONE_TO_ONE = 1;
+  DM_KIND_GROUP = 2;
+}
+
+message Dm {
+  uint64 id = 1;
+  DmKind kind = 2;
+  // The current members, in the order they joined.
+  repeated uint64 member_ids = 3;
+  // GROUP only (0–100 bytes): user text.
+  string name = 4;
+  // GROUP only.
+  uint64 owner_id = 5;
+  uint64 created_at = 6;
+  // Minor 11 (§ 6.19). UNSPECIFIED: a plaintext DM (§ 6.17), frozen from
+  // minor 11 on.
+  DmEncryption encryption = 7;
+  // On a plaintext 1:1 that has an encrypted successor: its id.
+  optional uint64 successor_dm_id = 8;
+  // An MLS DM's group id (random, chosen by its creator's client); empty
+  // until its first commit is accepted.
+  bytes mls_group_id = 9;
+}
+
+// One DM's read state for one account; last_message_id is the newest message
+// that account can see (§ 6.17).
+message DmReadState {
+  uint64 dm_id = 1;
+  uint64 last_read_id = 2;
+  uint32 mention_count = 3;
+  uint64 last_message_id = 4;
+}
+
+message DmList {
+  repeated Dm dms = 1;
+  bool has_more = 2;
+  repeated DmReadState read_states = 3;
+}
+
+message OpenDm {
+  uint64 account_id = 1;
+  // Minor 11 with CAPABILITY_MLS_DMS (§ 6.19): the MLS commit that adds the
+  // new account's devices, accepted in the same step as the membership.
+  // For a new MLS DM: the id `reserve_dm` gave, which its group context
+  // binds.
+  optional uint64 reserved_dm_id = 2;
+  optional MlsCommit commit = 3;
+}
+
+message CreateGroupDm {
+  // 1 to 9: the others.
+  repeated uint64 account_ids = 1;
+  optional string name = 2;
+  // Minor 11 with CAPABILITY_MLS_DMS (§ 6.19): the MLS commit that adds the
+  // new account's devices, accepted in the same step as the membership.
+  // For a new MLS DM: the id `reserve_dm` gave, which its group context
+  // binds.
+  optional uint64 reserved_dm_id = 3;
+  optional MlsCommit commit = 4;
+}
+
+message AddDmMember {
+  uint64 dm_id = 1;
+  uint64 account_id = 2;
+  // Minor 11 with CAPABILITY_MLS_DMS (§ 6.19): the MLS commit that adds the
+  // new account's devices, accepted in the same step as the membership.
+  optional MlsCommit commit = 3;
+}
+
+message RemoveDmMember {
+  uint64 dm_id = 1;
+  uint64 account_id = 2;
+}
+
+message LeaveDm {
+  uint64 dm_id = 1;
+}
+
+message UpdateDm {
+  uint64 dm_id = 1;
+  string name = 2;
+}
+
+message SendDmMessage {
+  uint64 dm_id = 1;
+  string content = 2;
+  optional uint64 reply_to = 3;
+  repeated uint64 attachment_ids = 4;
+  // Minor 11 (§ 6.19): an MLS DM's message is an MLS PrivateMessage, padded
+  // by the sender to a multiple of 256 bytes, with `content` empty.
+  bytes ciphertext = 5;
+  DmMessageKind kind = 6;
+  // With kind DELETE: the server's id of the message it deletes.
+  optional uint64 delete_id = 7;
+}
+
+message EditDmMessage {
+  uint64 dm_id = 1;
+  uint64 message_id = 2;
+  string content = 3;
+}
+
+message DeleteDmMessage {
+  uint64 dm_id = 1;
+  uint64 message_id = 2;
+}
+
+message AddDmReaction {
+  uint64 dm_id = 1;
+  uint64 message_id = 2;
+  EmojiRef emoji = 3;
+}
+
+message RemoveDmReaction {
+  uint64 dm_id = 1;
+  uint64 message_id = 2;
+  EmojiRef emoji = 3;
+}
+
+message MarkDmRead {
+  uint64 dm_id = 1;
+  // 0 = nothing read.
+  uint64 message_id = 2;
+}
+
+message Block {
+  uint64 account_id = 1;
+}
+
+message Unblock {
+  uint64 account_id = 1;
+}
+
+message DmHistoryRequest {
+  uint64 dm_id = 1;
+  // Absent = the newest messages.
+  oneof anchor {
+    uint64 before = 2;
+    uint64 after = 3;
+    uint64 around = 4;
+  }
+  // 1 to 100.
+  uint32 limit = 5;
+}
+
+message ListDmsRequest {
+  // The last page's last entry; both or neither.
+  optional uint64 before_message_id = 1;
+  optional uint64 before_dm_id = 2;
+  // 1 to 100.
+  uint32 limit = 3;
+}
+
+message DmUpdated {
+  Dm dm = 1;
+}
+
+message DmRemoved {
+  uint64 dm_id = 1;
+}
+
+message DmMessageDeleted {
+  uint64 dm_id = 1;
+  uint64 message_id = 2;
+}
+
+message DmReactionAdded {
+  uint64 dm_id = 1;
+  uint64 message_id = 2;
+  EmojiRef emoji = 3;
+  uint64 account_id = 4;
+}
+
+message DmReactionRemoved {
+  uint64 dm_id = 1;
+  uint64 message_id = 2;
+  EmojiRef emoji = 3;
+  uint64 account_id = 4;
+}
+
+message BlockUpdated {
+  uint64 account_id = 1;
+  bool blocked = 2;
+}
+
+// Minor 11 (§ 6.19): end-to-end encrypted DMs with MLS (RFC 9420,
+// ciphersuite 0x0001). Everything here needs CAPABILITY_MLS_DMS on both
+// sides.
+
+enum DmEncryption {
+  // A plaintext DM (§ 6.17).
+  DM_ENCRYPTION_UNSPECIFIED = 0;
+  DM_ENCRYPTION_MLS = 1;
+}
+
+// The server as MLS external sender (§ 6.19): its Ed25519 key, and the
+// server's TLS identity's signature over
+// "yapsta/mls-external-sender/v1" 0x00 || server_id || key.
+message MlsExternalSender {
+  bytes key = 1;
+  bytes certificate = 2;
+}
+
+// An MLS commit and what it needs (§ 6.19), each an MLS message in its
+// TLS encoding: the commit (a PublicMessage) for `epoch`, the proposals it
+// refers to by reference (PublicMessages), and the Welcome for the devices
+// it adds.
+message MlsCommit {
+  uint64 epoch = 1;
+  bytes commit = 2;
+  repeated bytes proposals = 3;
+  optional bytes welcome = 4;
+  // The GroupContext (TLS-encoded) of `epoch`, which the commit's signature
+  // covers: the server checks the signature, the binding and the external
+  // senders against it.
+  bytes group_context = 5;
+}
+
+// 86: a DM id for a new MLS DM, reserved for this account for 10 minutes,
+// so its group context can bind it before the first commit.
+message ReserveDm {
+  DmKind kind = 1;
+  // The accounts the DM is for (1 for a 1:1, 1 to 9 for a group): the
+  // reservation lets the caller look up and claim their keys, and binds the
+  // `open_dm` or `create_group_dm` that uses it.
+  repeated uint64 account_ids = 2;
+}
+
+// 87: this device's KeyPackages (TLS-encoded): up to 100 one-time ones,
+// added to those it has, and the last-resort one, which replaces it.
+message PublishKeyPackages {
+  repeated bytes key_packages = 1;
+  optional bytes last_resort = 2;
+}
+
+// 88: a commit to an existing MLS DM's group (§ 6.19).
+message SubmitMlsCommit {
+  uint64 dm_id = 1;
+  MlsCommit commit = 2;
+}
+
+// 89: this device has processed an MLS DM's log up to `position`
+// (§ 6.19), whether it came by `mls` body or by `mls_log`.
+message AckMls {
+  uint64 dm_id = 1;
+  uint64 position = 2;
+}
+
+// Request 21: the signed device lists of up to 10 accounts the caller
+// shares a DM with, or is opening one with.
+message DeviceListsRequest {
+  repeated uint64 account_ids = 1;
+}
+
+message AccountDeviceList {
+  uint64 account_id = 1;
+  bytes account_pub = 2;
+  SignedDeviceList device_list = 3;
+}
+
+message DeviceLists {
+  repeated AccountDeviceList lists = 1;
+}
+
+// Request 22: one KeyPackage for each current device of an account.
+message ClaimKeyPackagesRequest {
+  uint64 account_id = 1;
+}
+
+message ClaimedKeyPackage {
+  bytes device_pub = 1;
+  bytes key_package = 2;
+  // The device's last-resort package: it had no one-time one left.
+  bool last_resort = 3;
+}
+
+message ClaimedKeyPackages {
+  repeated ClaimedKeyPackage key_packages = 1;
+}
+
+// Request 23: an MLS DM's log for this device, after `after_position`, in
+// commit order; asking past a position acknowledges what came before it, as
+// `ack_mls` does.
+message MlsLogRequest {
+  uint64 dm_id = 1;
+  uint64 after_position = 2;
+  // 1 to 100.
+  uint32 limit = 3;
+}
+
+message MlsLog {
+  repeated MlsEntry entries = 1;
+  bool has_more = 2;
+}
+
+// One entry of an MLS DM's log for one device (§ 6.19).
+message MlsEntry {
+  uint64 dm_id = 1;
+  // Its place in the group's log; 0 for a live DM, which is never stored.
+  uint64 position = 2;
+  uint64 epoch = 3;
+  oneof entry {
+    // A commit or proposal (PublicMessage), the server's own included.
+    bytes handshake = 4;
+    // An application message (`Message` with `ciphertext`).
+    Message message = 5;
+    // A Welcome for this device, after its commit was accepted.
+    bytes welcome = 6;
+    // One of the group's devices is behind: a member should commit an
+    // empty Update (§ 6.19, the ratchet window).
+    MlsUpdateRequested update_requested = 7;
+    // A device of a member asks to be added again (§ 6.19 "Rejoining").
+    MlsRejoinRequested rejoin_requested = 8;
+    // The group was reset; the first entry of the new group's log
+    // (§ 6.19 "Resetting").
+    MlsGroupReset group_reset = 9;
+  }
+}
+
+message MlsUpdateRequested {}
+
+// What an MLS DM's application message carries (§ 6.19 "Content"): a
+// member's client encodes it and encrypts it as the MLS application data;
+// the server never decodes it. A receiver skips a body it does not know and
+// drops one that breaks § 6.19's rules.
+message DmContent {
+  // 16 random bytes the sender chose: what replies, edits, deletes and
+  // reactions name.
+  bytes id = 1;
+  // Its clear `kind`: text MESSAGE, edit EDIT, delete DELETE, reaction
+  // REACTION, group_name GROUP_NAME.
+  oneof body {
+    DmText text = 2;
+    DmEdit edit = 3;
+    DmDelete delete = 4;
+    DmReaction reaction = 5;
+    DmGroupName group_name = 6;
+  }
+}
+
+// A message: text of 0–4,000 bytes (at least 1 without attachments).
+message DmText {
+  string text = 1;
+  // The `id` of the message it replies to.
+  optional bytes reply_to = 2;
+  // Its files' keys (§ 6.19 "Attachments"), sent with the message.
+  repeated EncryptedAttachment attachments = 3;
+  // Account ids it mentions, members of the group (at most 10).
+  repeated uint64 mentions = 4;
+}
+
+// An edit of the sender's own message `target` (an `id`): its new text.
+message DmEdit {
+  bytes target = 1;
+  string text = 2;
+}
+
+// A delete of the sender's own message `target` (an `id`).
+message DmDelete {
+  bytes target = 1;
+}
+
+// A reaction to the message `target` (an `id`), added (`on`) or removed.
+message DmReaction {
+  bytes target = 1;
+  EmojiRef emoji = 2;
+  bool on = 3;
+}
+
+// A group DM's name: 0–100 bytes, § 6.8's name rules.
+message DmGroupName {
+  string name = 1;
+}
+
+// A file the client uploaded encrypted (§ 6.19 "Attachments"): the
+// upload's id, its 32-byte key and the SHA-256 of the uploaded bytes, and
+// what the server never sees about it.
+message EncryptedAttachment {
+  uint64 attachment_id = 1;
+  bytes key = 2;
+  bytes digest = 3;
+  string name = 4;
+  string mime = 5;
+  uint64 size = 6;
+  EncryptedThumbnail thumbnail = 7;
+}
+
+// A preview of an attachment, uploaded encrypted as an upload of its own.
+message EncryptedThumbnail {
+  uint64 attachment_id = 1;
+  bytes key = 2;
+  bytes digest = 3;
+  string mime = 4;
+  uint64 size = 5;
+}
+
+// Why a device asks to rejoin (§ 6.19 "Rejoining"): for the members'
+// clients only; the server treats every reason alike. Open: a client reads
+// an unknown one as UNSPECIFIED.
+enum MlsRejoinReason {
+  MLS_REJOIN_REASON_UNSPECIFIED = 0;
+  // The device lost its group state.
+  MLS_REJOIN_REASON_LOST_STATE = 1;
+  // The device's group forked from the log's.
+  MLS_REJOIN_REASON_FORK = 2;
+}
+
+// 90: the session's own device asks the members of an MLS DM to add it
+// again, with a fresh KeyPackage of it (TLS-encoded, checked as a published
+// one is) (§ 6.19 "Rejoining").
+message RequestMlsRejoin {
+  uint64 dm_id = 1;
+  bytes key_package = 2;
+  MlsRejoinReason reason = 3;
+}
+
+// The log entry of a rejoin request, for every other current device of the
+// group: the device asking, its KeyPackage and its reason.
+message MlsRejoinRequested {
+  uint64 account_id = 1;
+  bytes device_pub = 2;
+  bytes key_package = 3;
+  MlsRejoinReason reason = 4;
+}
+
+// 91: a current device of a member replaces an MLS DM's group, when no
+// device of it can still commit, with a new one: `commit` is the epoch-0
+// commit of a new, random group id under the same DM, checked as a new
+// group's first commit is (§ 6.19 "Resetting").
+message ResetMlsGroup {
+  uint64 dm_id = 1;
+  MlsCommit commit = 2;
+}
+
+// The first entry of a reset group's log: the member whose device reset it.
+message MlsGroupReset {
+  uint64 account_id = 1;
+}

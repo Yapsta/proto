@@ -1,0 +1,407 @@
+// Yapsta's native protocol, version 1 (docs/PROTOCOL.md § 6).
+//
+// Stable API from M1 on (§ 6.7): fields, numbers, types and enum values are only
+// ever added. Never renumber, retype or repurpose a field; never move a field into
+// or out of a oneof; retired numbers and names are `reserved`. Every enum's 0 is
+// `*_UNSPECIFIED`. Relays forward received bytes and never re-encode them.
+
+syntax = "proto3";
+
+package yapsta.v1;
+
+import "yapsta/v1/auth.proto";
+import "yapsta/v1/bots.proto";
+import "yapsta/v1/chat.proto";
+import "yapsta/v1/common.proto";
+import "yapsta/v1/dm.proto";
+import "yapsta/v1/media.proto";
+import "yapsta/v1/moderation.proto";
+import "yapsta/v1/push.proto";
+import "yapsta/v1/space.proto";
+import "yapsta/v1/voice.proto";
+
+// One frame: a u32 big-endian length, then these bytes (§ 6.1).
+message Envelope {
+  // 0 = none. Set on requests, on commands that want a reply, and on every frame
+  // of the reply.
+  uint32 request_id = 1;
+  // True on the final frame of a reply.
+  bool last = 2;
+  oneof body {
+    Error error = 3;
+    Hello hello = 4;
+    Auth auth = 5;
+    Welcome welcome = 6;
+    // Persistent, carries seq (§ 6.3).
+    Event event = 7;
+    // No seq (§ 6.3).
+    Ephemeral ephemeral = 8;
+    SetPresence set_presence = 9;
+    // Empty success reply.
+    Ack ack = 10;
+    // Replied to with Ack; keepalive on TCP.
+    Ping ping = 11;
+    // M2 (minor 2).
+    // Non-member to member (§ 6.2).
+    Redeem redeem = 12;
+    // A live session's view reset (§ 6.3).
+    Snapshot resync = 13;
+    // Management on the control stream (§ 6.8).
+    Command command = 14;
+    CommandResult command_result = 15;
+    // Request streams (§ 6.8).
+    Request request = 16;
+    Response response = 17;
+    // M3 (minor 3).
+    // Typing (§ 6.9): request_id 0, never answered.
+    StartTyping start_typing = 18;
+    // M10 (minor 10, § 6.3 "Personal stream, M10"): sent only by a server,
+    // only to minor-10 member sessions; a client that sends one is refused
+    // from the tag (§ 6.16).
+    PersonalEvent personal = 19;
+    PersonalSnapshot personal_snapshot = 20;
+    // Minor 11 with CAPABILITY_MLS_DMS (§ 6.19): MLS handshakes, messages
+    // and Welcomes for this device, and live DMs; never sequenced. Sent only
+    // by a server, only to such sessions; a client that sends one is refused
+    // from the tag (§ 6.16).
+    MlsDelivery mls = 21;
+  }
+}
+
+message Welcome {
+  uint64 session_id = 1;
+  // Members only.
+  optional uint64 account_id = 2;
+  optional Member membership = 3;
+  optional bytes resume_token = 4;
+  // The stored device list (§ 6.2).
+  optional SignedDeviceList device_list = 5;
+  oneof state {
+    Snapshot snapshot = 6;
+    Resumed resumed = 7;
+  }
+  // M10 (§ 6.18): a member session that negotiated PUSH.
+  optional PushInfo push_info = 8;
+  // Minor 11 with CAPABILITY_MLS_DMS (§ 6.19): the server's MLS external
+  // sender, certified by its TLS identity.
+  optional MlsExternalSender mls_external_sender = 9;
+}
+
+// Events (§ 6.3).
+
+message Event {
+  uint64 seq = 1;
+  oneof kind {
+    MemberJoined member_joined = 2;
+    // M2 (§ 6.3).
+    SpaceUpdated space_updated = 3;
+    ChannelCreated channel_created = 4;
+    ChannelUpdated channel_updated = 5;
+    ChannelDeleted channel_deleted = 6;
+    RoleCreated role_created = 7;
+    RoleUpdated role_updated = 8;
+    RoleDeleted role_deleted = 9;
+    OverwriteSet overwrite_set = 10;
+    OverwriteDeleted overwrite_deleted = 11;
+    MemberUpdated member_updated = 12;
+    MemberRemoved member_removed = 13;
+    // M3 (§ 6.9).
+    MessageCreated message_created = 14;
+    MessageUpdated message_updated = 15;
+    MessageDeleted message_deleted = 16;
+    ReactionAdded reaction_added = 17;
+    ReactionRemoved reaction_removed = 18;
+    MessagePinned message_pinned = 19;
+    MessageUnpinned message_unpinned = 20;
+    ThreadCreated thread_created = 21;
+    ThreadUpdated thread_updated = 22;
+    EmojiCreated emoji_created = 23;
+    EmojiUpdated emoji_updated = 24;
+    EmojiDeleted emoji_deleted = 25;
+    // M4 (§ 6.10).
+    VoiceStateUpdated voice_state_updated = 26;
+    // M7 (§ 6.6): to every session that can see the track's channel. Minor 7
+    // only.
+    MediaTrackAdded media_track_added = 27;
+    MediaTrackRemoved media_track_removed = 28;
+    // M8 (§ 6.15): to every member, after a bot's register_commands. Minor 8
+    // only.
+    CommandsUpdated commands_updated = 29;
+    // M9 (§ 6.16): to the sessions that see the channel, after delete_thread.
+    // Minor 9 only.
+    ThreadDeleted thread_deleted = 30;
+  }
+}
+
+message Ephemeral {
+  oneof kind {
+    PresenceUpdate presence_update = 1;
+    // M2: after channel_created, the receiver's permissions on the new
+    // channel (§ 6.3).
+    ChannelPermissions channel_permissions = 2;
+    // M3 (§ 6.9): to the sessions that see the channel, not the sender's.
+    Typing typing = 3;
+    // To the target account's sessions.
+    Poke poke = 4;
+    // To the account's other sessions, after mark_read.
+    ReadState read_state = 5;
+    // M4 (§ 6.10): to one session, whenever its own voice membership
+    // changes.
+    VoiceSession voice_session = 6;
+    // M7 (§ 6.6): to the owning session when the server ends its track or
+    // subscription. Minor 7 only.
+    MediaEnded media_ended = 7;
+    // M8 (§ 6.15): to the bot's session when a member invokes one of its
+    // commands. Minor 8 only.
+    Interaction interaction = 8;
+  }
+}
+
+message Snapshot {
+  uint64 seq = 1;
+  // Your own membership.
+  Member member = 2;
+  // Online members.
+  repeated PresenceUpdate presences = 3;
+  // M2 (§ 6.3); objects in their snapshot form (§ 6.8).
+  Space space = 4;
+  // Visible channels only, each with its overwrites.
+  repeated Channel channels = 5;
+  repeated Role roles = 6;
+  // Online members only.
+  repeated Member members = 7;
+  // § 8.2 step 1, for this account.
+  fixed64 base_permissions = 8;
+  // One per visible channel.
+  repeated ChannelPermissions channel_permissions = 9;
+  // M3 (§ 6.9): every visible text channel.
+  repeated ReadState read_states = 10;
+  // The space's custom emoji.
+  repeated CustomEmoji emoji = 11;
+  // M4 (§ 6.10): the states in voice channels this session can see.
+  repeated VoiceState voice_states = 12;
+  // M7 (§ 6.6): the live tracks in channels this session can see. Minor 7
+  // only.
+  repeated MediaTrack media_tracks = 13;
+}
+
+// Commands (§ 6.8), on the control stream with request_id != 0.
+message Command {
+  oneof kind {
+    GetSpace get_space = 1;
+    UpdateSpace update_space = 2;
+    SetSpaceIcon set_space_icon = 3;
+    FetchSpaceIcon fetch_space_icon = 4;
+    CreateChannel create_channel = 5;
+    UpdateChannel update_channel = 6;
+    MoveChannel move_channel = 7;
+    DeleteChannel delete_channel = 8;
+    SetChannelPassword set_channel_password = 9;
+    GetChannel get_channel = 10;
+    CreateRole create_role = 11;
+    UpdateRole update_role = 12;
+    MoveRole move_role = 13;
+    DeleteRole delete_role = 14;
+    AddMemberRole add_member_role = 15;
+    RemoveMemberRole remove_member_role = 16;
+    SetOverwrite set_overwrite = 17;
+    DeleteOverwrite delete_overwrite = 18;
+    GetMember get_member = 19;
+    UpdateProfile update_profile = 20;
+    SetAvatar set_avatar = 21;
+    SetNickname set_nickname = 22;
+    CreateInvite create_invite = 23;
+    ListInvites list_invites = 24;
+    RevokeInvite revoke_invite = 25;
+    TransferMember transfer_member = 26;
+    TransferOwnership transfer_ownership = 27;
+    // M3 (§ 6.9).
+    SendMessage send_message = 28;
+    EditMessage edit_message = 29;
+    DeleteMessage delete_message = 30;
+    AddReaction add_reaction = 31;
+    RemoveReaction remove_reaction = 32;
+    PinMessage pin_message = 33;
+    UnpinMessage unpin_message = 34;
+    CreateThread create_thread = 35;
+    UpdateThread update_thread = 36;
+    MarkRead mark_read = 37;
+    // Named PokeMember: Poke is the ephemeral the target receives.
+    PokeMember poke = 38;
+    CreateEmoji create_emoji = 39;
+    RenameEmoji rename_emoji = 40;
+    DeleteEmoji delete_emoji = 41;
+    // M4 (§ 6.10).
+    JoinVoice join_voice = 42;
+    LeaveVoice leave_voice = 43;
+    SetVoiceState set_voice_state = 44;
+    SetMemberVoice set_member_voice = 45;
+    MoveMember move_member = 46;
+    DisconnectMember disconnect_member = 47;
+    SetWhisperList set_whisper_list = 48;
+    ClearWhisperList clear_whisper_list = 49;
+    // M5 (§ 6.11).
+    ApplyTemplate apply_template = 50;
+    // M6 (§ 6.12).
+    KickMember kick_member = 51;
+    BanMember ban_member = 52;
+    UnbanMember unban_member = 53;
+    TimeoutMember timeout_member = 54;
+    // M7 (§ 6.6).
+    PublishMedia publish_media = 55;
+    UnpublishMedia unpublish_media = 56;
+    SubscribeMedia subscribe_media = 57;
+    AnswerMedia answer_media = 58;
+    UnsubscribeMedia unsubscribe_media = 59;
+    // M8 (§ 6.15).
+    CreateBot create_bot = 60;
+    RotateBot rotate_bot = 61;
+    DeleteBot delete_bot = 62;
+    RegisterCommands register_commands = 63;
+    InvokeCommand invoke_command = 64;
+    CreateWebhook create_webhook = 65;
+    DeleteWebhook delete_webhook = 66;
+    // M9 (§ 6.16).
+    DeleteThread delete_thread = 67;
+    // M10 (§ 6.17).
+    OpenDm open_dm = 68;
+    CreateGroupDm create_group_dm = 69;
+    AddDmMember add_dm_member = 70;
+    RemoveDmMember remove_dm_member = 71;
+    LeaveDm leave_dm = 72;
+    UpdateDm update_dm = 73;
+    SendDmMessage send_dm_message = 74;
+    EditDmMessage edit_dm_message = 75;
+    DeleteDmMessage delete_dm_message = 76;
+    AddDmReaction add_dm_reaction = 77;
+    RemoveDmReaction remove_dm_reaction = 78;
+    MarkDmRead mark_dm_read = 79;
+    Block block = 80;
+    Unblock unblock = 81;
+    // M10 (§ 6.18).
+    SetNotificationSetting set_notification_setting = 82;
+    RegisterPush register_push = 83;
+    UnregisterPush unregister_push = 84;
+    GoBackground go_background = 85;
+    // Minor 11 with CAPABILITY_MLS_DMS (§ 6.19).
+    ReserveDm reserve_dm = 86;
+    PublishKeyPackages publish_key_packages = 87;
+    SubmitMlsCommit submit_mls_commit = 88;
+    AckMls ack_mls = 89;
+    RequestMlsRejoin request_mls_rejoin = 90;
+    ResetMlsGroup reset_mls_group = 91;
+  }
+}
+
+message CommandResult {
+  oneof kind {
+    Space space = 1;
+    Channel channel = 2;
+    uint64 created_id = 3;
+    Member member = 4;
+    InviteCreated invite_created = 5;
+    InviteList invites = 6;
+    BlobData blob = 7;
+    // M7 (§ 6.6).
+    MediaPublished media_published = 8;
+    MediaOffer media_offer = 9;
+    // M8 (§ 6.15).
+    BotCreated bot_created = 10;
+    WebhookCreated webhook_created = 11;
+  }
+}
+
+// Requests (§ 6.8), on a QUIC request stream or multiplexed on TCP.
+message Request {
+  oneof kind {
+    MemberPageRequest member_page = 1;
+    FetchBlobRequest fetch_blob = 2;
+    UploadImageRequest upload_image = 3;
+    // M3 (§ 6.9).
+    MessageHistoryRequest message_history = 4;
+    GetMessagesRequest get_messages = 5;
+    ListPinsRequest list_pins = 6;
+    ListThreadsRequest list_threads = 7;
+    SearchRequest search = 8;
+    UploadAttachmentRequest upload_attachment = 9;
+    FetchAttachmentRequest fetch_attachment = 10;
+    AttachmentUrlRequest attachment_url = 11;
+    UploadUrlRequest upload_url = 12;
+    // M6 (§ 6.12).
+    AuditPageRequest audit_page = 13;
+    BanListRequest ban_list = 14;
+    // M7 (§ 6.6).
+    TurnCredentialsRequest turn_credentials = 15;
+    // M8 (§ 6.15).
+    BotListRequest bot_list = 16;
+    CommandListRequest command_list = 17;
+    WebhookListRequest webhook_list = 18;
+    // M10 (§ 6.17).
+    DmHistoryRequest dm_history = 19;
+    ListDmsRequest list_dms = 20;
+    // Minor 11 with CAPABILITY_MLS_DMS (§ 6.19).
+    DeviceListsRequest device_lists = 21;
+    ClaimKeyPackagesRequest claim_key_packages = 22;
+    MlsLogRequest mls_log = 23;
+  }
+}
+
+message Response {
+  oneof kind {
+    MemberPage member_page = 1;
+    BlobData blob = 2;
+    Uploaded uploaded = 3;
+    // M3 (§ 6.9).
+    MessageList messages = 4;
+    ThreadList threads = 5;
+    SignedUrl url = 6;
+    UploadSlot upload_slot = 7;
+    // M6 (§ 6.12).
+    AuditPage audit_page = 8;
+    BanPage ban_page = 9;
+    // M7 (§ 6.6).
+    TurnCredentials turn_credentials = 10;
+    // M8 (§ 6.15).
+    BotList bot_list = 11;
+    CommandList command_list = 12;
+    WebhookList webhook_list = 13;
+    // M10 (§ 6.17).
+    DmList dms = 14;
+    // Minor 11 (§ 6.19).
+    DeviceLists device_lists = 15;
+    ClaimedKeyPackages key_packages = 16;
+    MlsLog mls_log = 17;
+  }
+}
+
+// Personal events: one account's ordered stream, with its own seq (§ 6.3).
+message PersonalEvent {
+  uint64 seq = 1;
+  oneof kind {
+    DmUpdated dm_updated = 2;
+    DmRemoved dm_removed = 3;
+    MessageCreated dm_message_created = 4;
+    MessageUpdated dm_message_updated = 5;
+    DmMessageDeleted dm_message_deleted = 6;
+    DmReactionAdded dm_reaction_added = 7;
+    DmReactionRemoved dm_reaction_removed = 8;
+    DmReadState dm_read_state = 9;
+    BlockUpdated block_updated = 10;
+    // § 6.18.
+    NotificationSettingUpdated notification_setting_updated = 11;
+  }
+}
+
+message PersonalSnapshot {
+  uint64 seq = 1;
+  repeated Dm dms = 2;
+  repeated DmReadState dm_read_states = 3;
+  repeated uint64 blocked_account_ids = 4;
+  // § 6.18.
+  repeated NotificationSetting notification_settings = 5;
+}
+
+// Envelope body 21 (§ 6.19).
+message MlsDelivery {
+  repeated MlsEntry entries = 1;
+}
