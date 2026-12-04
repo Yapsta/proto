@@ -8,6 +8,16 @@ other release (README.md, Versioning).
 
 ## [Unreleased]
 
+### Changed
+
+- PROTOCOL.md § 6.19 "Attachments": the encrypted attachment blob layout is
+  fixed (Padmé padding with a `0x80` marker, AES-256-GCM under a fresh key
+  per file and per thumbnail with an all-zero nonce and no associated data,
+  the upload as ciphertext and tag, SHA-256 of the upload as the digest, and
+  how a reader checks it), as the first client to ship encrypted files
+  writes it (Yapsta/client #106). A later layout needs a new field or
+  message. Documents the existing format; no wire change.
+
 ## [1.11.6] - 2026-11-30
 
 ### Changed
