@@ -10,6 +10,13 @@ other release (README.md, Versioning).
 
 ### Changed
 
+- The decoded-size walk (`decoded_bound`, `decoded_bound_within`) takes a
+  cheaper step per entry: a field found without a search when its message
+  numbers fields densely, one-byte keys and lengths read inline, and no
+  walk into an empty nested entry. Refusing a MiB of empty entries,
+  repeated or alternating between two fields, takes under 1 ms in release
+  (Yapsta/server#586). The bound is the same for every frame; no wire or
+  API change.
 - PROTOCOL.md § 6.19 "Attachments": the encrypted attachment blob layout is
   fixed in the new docs/BLOBS.md, which the section links (Padmé padding with a `0x80` marker, AES-256-GCM under a fresh key
   per file and per thumbnail with an all-zero nonce and no associated data,
