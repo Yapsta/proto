@@ -21,7 +21,19 @@ fn field(tag: u32, payload: &[u8]) -> Vec<u8> {
 /// `RegisterCommands.commands` (1): as many empty `SlashCommand`s, two
 /// bytes each, as fit a control frame.
 fn empty_commands() -> Vec<u8> {
-    let wrap = |n: usize| field(14, &field(63, &field(1, &[]).repeat(n)));
+    filled(|n| field(14, &field(63, &field(1, &[]).repeat(n))))
+}
+
+/// `Envelope.resync` (13), a `Snapshot` whose empty entries alternate
+/// between `presences` (3) and `roles` (6), as many as fit a control
+/// frame: no run of one field for the walk to settle into (#586).
+fn alternating_entries() -> Vec<u8> {
+    let pair = [field(3, &[]), field(6, &[])].concat();
+    filled(|n| field(13, &pair.repeat(n)))
+}
+
+/// `wrap(n)` for the largest `n` that fits a control frame.
+fn filled(wrap: impl Fn(usize) -> Vec<u8>) -> Vec<u8> {
     let (mut lo, mut hi) = (0, MAX_CONTROL_FRAME);
     while lo < hi {
         let mid = (lo + hi).div_ceil(2);
@@ -66,10 +78,34 @@ fn a_mib_of_empty_entries_is_refused_quickly() {
     assert!(walk < Duration::from_millis(10), "walked in {walk:?}");
     // Refused well before the end of the walk (about 4.6 to 5.5 times
     // faster where it was measured; 3 times leaves room for a noisy host),
-    // and within 2 ms.
-    assert!(refuse < Duration::from_millis(2), "refused in {refuse:?}");
+    // and within 1 ms (#586).
+    assert!(refuse < Duration::from_millis(1), "refused in {refuse:?}");
     assert!(
         refuse * 3 <= walk,
         "refused in {refuse:?}, walked in {walk:?}"
     );
+}
+
+/// A MiB of empty entries alternating between two fields is refused within
+/// 1 ms too (#586): the walk finds each field without a search, so taking
+/// turns costs it nothing. It is refused later in the frame than the
+/// repeated case (smaller entries reach the limit later), so only the time
+/// is asserted, and the whole walk's linear bound.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timing: release builds only")]
+fn a_mib_of_alternating_empty_entries_is_refused_quickly() {
+    let body = alternating_entries();
+    assert!(body.len() > MAX_CONTROL_FRAME - 8);
+    assert!(matches!(
+        decoded_bound_within(&body, MAX_CONTROL_DECODED),
+        Err(FrameError::TooLarge { .. })
+    ));
+    let refuse = best_of_20(|| {
+        let _ = black_box(decoded_bound_within(black_box(&body), MAX_CONTROL_DECODED));
+    });
+    let walk = best_of_20(|| {
+        black_box(decoded_bound(black_box(&body)).unwrap());
+    });
+    assert!(walk < Duration::from_millis(10), "walked in {walk:?}");
+    assert!(refuse < Duration::from_millis(1), "refused in {refuse:?}");
 }

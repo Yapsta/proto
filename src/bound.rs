@@ -75,6 +75,15 @@ impl From<Malformed> for Stop {
 
 impl Message {
     fn field(&self, tag: u32) -> Option<&Field> {
+        // Most messages number their fields from 1 without gaps: the field
+        // is then at `tag - 1`, found without a search.
+        if let Some(f) = (tag as usize)
+            .checked_sub(1)
+            .and_then(|i| self.fields.get(i))
+            && f.tag == tag
+        {
+            return Some(f);
+        }
         self.fields
             .binary_search_by_key(&tag, |f| f.tag)
             .ok()
@@ -99,8 +108,35 @@ fn bytes_heap(len: u64) -> u64 {
     if len == 0 { 0 } else { len.max(8) }
 }
 
+/// A field's key off `buf`: a one-byte key (tags 1 to 15) read here,
+/// any other through prost's `decode_key`, which also refuses a bad one.
+#[inline]
+fn take_key(buf: &mut &[u8]) -> Walk<(u32, WireType)> {
+    if let Some(&b) = buf.first()
+        && (8..0x80).contains(&b)
+        && let Ok(wire_type) = WireType::try_from(u64::from(b & 7))
+    {
+        *buf = &buf[1..];
+        return Ok((u32::from(b >> 3), wire_type));
+    }
+    decode_key(buf).map_err(|_| Malformed)
+}
+
 /// Takes a length-delimited value off `buf`.
+#[inline]
 fn take_delimited<'a>(buf: &mut &'a [u8]) -> Walk<&'a [u8]> {
+    // A one-byte length (under 128) read here.
+    if let Some(&b) = buf.first()
+        && b < 0x80
+    {
+        let len = usize::from(b);
+        if len >= buf.len() {
+            return Err(Malformed);
+        }
+        let (value, rest) = buf[1..].split_at(len);
+        *buf = rest;
+        return Ok(value);
+    }
     let len = decode_varint(buf).map_err(|_| Malformed)?;
     let len = usize::try_from(len).map_err(|_| Malformed)?;
     if len > buf.len() {
@@ -164,7 +200,7 @@ fn heap(mut buf: &[u8], message: &Message, depth: usize, limit: u64) -> Result<u
     // Twice the entry size of every repeated entry counted so far.
     let mut floor = 0u64;
     while !buf.is_empty() {
-        let (tag, wire_type) = decode_key(&mut buf).map_err(|_| Malformed)?;
+        let (tag, wire_type) = take_key(&mut buf)?;
         let Some(field) = message.field(tag) else {
             // Unknown to this version: prost skips it and keeps nothing.
             skip_field(wire_type, tag, &mut buf, DecodeContext::default())
@@ -186,6 +222,12 @@ fn heap(mut buf: &[u8], message: &Message, depth: usize, limit: u64) -> Result<u
                 return Err(Stop::Malformed);
             }
             match field.kind {
+                // An empty entry holds nothing past its struct: no walk
+                // into it (below the depth cap, where the walk would
+                // refuse even an empty one).
+                Kind::Message(_) if depth < MAX_DEPTH && buf.first() == Some(&0) => {
+                    buf = &buf[1..];
+                }
                 Kind::Message(index) => {
                     let value = take_delimited(&mut buf)?;
                     let partial = total.saturating_add(floor);
@@ -340,6 +382,54 @@ mod tests {
         let deepest = depth(ENVELOPE, &mut Vec::new());
         assert!(deepest < MAX_DEPTH, "{deepest}");
         assert_eq!(MESSAGES[ENVELOPE].name, "Envelope");
+    }
+
+    /// The one-byte fast paths (#586) read what prost reads, and refuse
+    /// what it refuses, for every first byte.
+    #[test]
+    fn the_fast_paths_read_as_prost_does() {
+        for b in 0..=255u8 {
+            for rest in [&[][..], &[0x01][..], &[0x05, 1, 2, 3, 4, 5][..]] {
+                let bytes = [&[b][..], rest].concat();
+                let (mut ours, mut theirs) = (&bytes[..], &bytes[..]);
+                let key = take_key(&mut ours).ok();
+                let want = decode_key(&mut theirs).ok();
+                assert_eq!(key, want, "key {bytes:?}");
+                if key.is_some() {
+                    assert_eq!(ours, theirs, "key rest {bytes:?}");
+                }
+                let (mut ours, mut theirs) = (&bytes[..], &bytes[..]);
+                let value = take_delimited(&mut ours).ok();
+                let want = decode_varint(&mut theirs)
+                    .ok()
+                    .and_then(|len| usize::try_from(len).ok())
+                    .filter(|&len| len <= theirs.len())
+                    .map(|len| {
+                        let (value, rest) = theirs.split_at(len);
+                        theirs = rest;
+                        value
+                    });
+                assert_eq!(value, want, "delimited {bytes:?}");
+                if value.is_some() {
+                    assert_eq!(ours, theirs, "delimited rest {bytes:?}");
+                }
+            }
+        }
+    }
+
+    /// Every field of every message is found by its tag, the dense lookup's
+    /// and the search's alike, and a tag no message has is not.
+    #[test]
+    fn every_field_is_found_by_its_tag() {
+        for message in MESSAGES {
+            for field in message.fields {
+                let found = message.field(field.tag).map(|f| f.tag);
+                assert_eq!(found, Some(field.tag), "{}", message.name);
+            }
+            let unknown = message.fields.last().map_or(1, |f| f.tag + 1);
+            assert!(message.field(unknown).is_none(), "{}", message.name);
+            assert!(message.field(0).is_none(), "{}", message.name);
+        }
     }
 
     #[test]
