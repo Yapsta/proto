@@ -8,6 +8,8 @@ other release (README.md, Versioning).
 
 ## [Unreleased]
 
+## [1.11.7] - 2026-12-07
+
 ### Changed
 
 - The decoded-size walk (`decoded_bound`, `decoded_bound_within`) takes a
