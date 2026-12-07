@@ -8,6 +8,12 @@ other release (README.md, Versioning).
 
 ## [Unreleased]
 
+### Changed
+
+- PROTOCOL.md § 6.18 "The relay": the reference relay is open, so operators
+  set only `push_relay_url`; `push_relay_key` exists for relays that require
+  one (Yapsta/server#657). Documents the existing behaviour; no wire change.
+
 ## [1.11.7] - 2026-12-07
 
 ### Changed
