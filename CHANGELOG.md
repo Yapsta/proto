@@ -8,6 +8,15 @@ other release (README.md, Versioning).
 
 ## [Unreleased]
 
+### Added
+
+- `replace_key_packages` (command 92, `ReplaceKeyPackages`): the server drops
+  every KeyPackage it holds for the session's device and stores the given
+  ones instead, so a device that lost its MLS store gets rid of the stale
+  packages that claims kept handing out (#39). The KeyPackage rules of
+  PROTOCOL.md § 6.19 move to the new docs/KEY_PACKAGES.md. Additive within
+  minor 11: `MINOR_VERSION` stays 11, and an older server answers `INVALID`.
+
 ### Changed
 
 - PROTOCOL.md § 6.18 "The relay": the reference relay is open, so operators

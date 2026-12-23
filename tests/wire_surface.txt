@@ -326,6 +326,7 @@ field yapsta.v1.Command.remove_dm_reaction = 78 singular .yapsta.v1.RemoveDmReac
 field yapsta.v1.Command.remove_member_role = 16 singular .yapsta.v1.RemoveMemberRole oneof kind
 field yapsta.v1.Command.remove_reaction = 32 singular .yapsta.v1.RemoveReaction oneof kind
 field yapsta.v1.Command.rename_emoji = 40 singular .yapsta.v1.RenameEmoji oneof kind
+field yapsta.v1.Command.replace_key_packages = 92 singular .yapsta.v1.ReplaceKeyPackages oneof kind
 field yapsta.v1.Command.request_mls_rejoin = 90 singular .yapsta.v1.RequestMlsRejoin oneof kind
 field yapsta.v1.Command.reserve_dm = 86 singular .yapsta.v1.ReserveDm oneof kind
 field yapsta.v1.Command.reset_mls_group = 91 singular .yapsta.v1.ResetMlsGroup oneof kind
@@ -815,6 +816,8 @@ field yapsta.v1.RemoveReaction.emoji = 2 singular .yapsta.v1.EmojiRef
 field yapsta.v1.RemoveReaction.message_id = 1 singular uint64
 field yapsta.v1.RenameEmoji.emoji_id = 1 singular uint64
 field yapsta.v1.RenameEmoji.name = 2 singular string
+field yapsta.v1.ReplaceKeyPackages.key_packages = 1 repeated bytes
+field yapsta.v1.ReplaceKeyPackages.last_resort = 2 singular bytes
 field yapsta.v1.Request.attachment_url = 11 singular .yapsta.v1.AttachmentUrlRequest oneof kind
 field yapsta.v1.Request.audit_page = 13 singular .yapsta.v1.AuditPageRequest oneof kind
 field yapsta.v1.Request.ban_list = 14 singular .yapsta.v1.BanListRequest oneof kind
@@ -1258,6 +1261,7 @@ message yapsta.v1.RemoveDmReaction
 message yapsta.v1.RemoveMemberRole
 message yapsta.v1.RemoveReaction
 message yapsta.v1.RenameEmoji
+message yapsta.v1.ReplaceKeyPackages
 message yapsta.v1.Request
 message yapsta.v1.RequestMlsRejoin
 message yapsta.v1.ReserveDm
