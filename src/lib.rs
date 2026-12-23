@@ -8,6 +8,7 @@ mod bound;
 mod debug;
 pub mod frame;
 pub mod identity;
+pub mod mls;
 pub mod voice;
 
 /// The generated messages of `proto/yapsta/v1/*.proto` (package `yapsta.v1`).
