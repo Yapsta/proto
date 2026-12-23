@@ -8,6 +8,8 @@ other release (README.md, Versioning).
 
 ## [Unreleased]
 
+## [1.11.8] - 2026-12-23
+
 ### Added
 
 - `replace_key_packages` (command 92, `ReplaceKeyPackages`): the server drops
