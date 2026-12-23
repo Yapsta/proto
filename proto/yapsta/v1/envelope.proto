@@ -290,6 +290,7 @@ message Command {
     AckMls ack_mls = 89;
     RequestMlsRejoin request_mls_rejoin = 90;
     ResetMlsGroup reset_mls_group = 91;
+    ReplaceKeyPackages replace_key_packages = 92;
   }
 }
 

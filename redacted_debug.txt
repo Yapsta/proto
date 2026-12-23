@@ -56,6 +56,7 @@ yapsta.v1.Poke
 yapsta.v1.PokeMember
 yapsta.v1.PresenceUpdate
 yapsta.v1.PublishKeyPackages
+yapsta.v1.ReplaceKeyPackages
 yapsta.v1.PublishMedia
 yapsta.v1.Redeem
 yapsta.v1.RelayTarget

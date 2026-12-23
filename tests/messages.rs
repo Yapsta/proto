@@ -9,6 +9,9 @@ use yapsta_proto::v1::envelope::Body;
 use yapsta_proto::v1::*;
 use yapsta_proto::{ALPN, MINOR_VERSION, SUPPORTED_MINORS, WireCode};
 
+#[path = "messages/key_packages.rs"]
+mod key_packages;
+
 const GOLDEN: &str = include_str!("golden.txt");
 
 fn member() -> Member {
@@ -2281,11 +2284,11 @@ fn mls_reset_examples() -> Vec<(&'static str, Envelope)> {
 /// shows neither the commit's bytes nor who reset the group.
 #[test]
 fn a_group_reset_is_minor_11_and_redacted() {
-    use yapsta_proto::{COMMAND_KIND_NAMES, command_kind_index, command_kind_name, command_minor};
+    use yapsta_proto::{command_kind_index, command_kind_name, command_minor};
     let kind = command::Kind::ResetMlsGroup(ResetMlsGroup::default());
     assert_eq!(command_minor(&kind), 11);
     assert_eq!(command_kind_name(&kind), "reset_mls_group");
-    assert_eq!(command_kind_index(&kind), COMMAND_KIND_NAMES.len() - 1);
+    assert_eq!(command_kind_index(&kind), 90);
     let planted = format!("{MLS_SECRET_BYTE}");
     for (name, env) in mls_reset_examples() {
         let shown = format!("{env:?}");
@@ -2385,16 +2388,7 @@ fn m11_mls_examples() -> Vec<(&'static str, Envelope)> {
                 }),
             ),
         ),
-        (
-            "m11_publish_key_packages",
-            cmd(
-                201,
-                command::Kind::PublishKeyPackages(PublishKeyPackages {
-                    key_packages: vec![mls_bytes(64), mls_bytes(64)],
-                    last_resort: Some(mls_bytes(64)),
-                }),
-            ),
-        ),
+        key_packages::publish_example(),
         (
             "m11_submit_mls_commit",
             cmd(
@@ -3424,6 +3418,7 @@ fn examples() -> Vec<(&'static str, Envelope)> {
     .chain(dm_content_examples())
     .chain(mls_rejoin_examples())
     .chain(mls_reset_examples())
+    .chain([key_packages::replace_example()])
     .chain(encrypted_upload_examples())
     .collect()
 }

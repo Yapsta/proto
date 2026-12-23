@@ -15,7 +15,8 @@ use std::marker::PhantomData;
 use crate::v1::{
     AccountDeviceList, ClaimKeyPackagesRequest, ClaimedKeyPackage, DeviceListsRequest,
     DmEncryption, DmMessageKind, MlsCommit, MlsEntry, MlsGroupReset, MlsRejoinReason,
-    MlsRejoinRequested, PublishKeyPackages, RequestMlsRejoin, ReserveDm, mls_entry,
+    MlsRejoinRequested, PublishKeyPackages, ReplaceKeyPackages, RequestMlsRejoin, ReserveDm,
+    mls_entry,
 };
 use crate::v1::{
     AddDmMember, Block, BlockUpdated, CreateGroupDm, Dm, DmKind, DmReactionAdded,
@@ -575,6 +576,10 @@ redacting_debug!(ReserveDm {
 redacting_debug!(PublishKeyPackages {
     key_packages: texts,
     last_resort: opt_text,
+});
+redacting_debug!(ReplaceKeyPackages {
+    key_packages: texts,
+    last_resort: text,
 });
 redacting_debug!(DeviceListsRequest { account_ids: ids });
 redacting_debug!(AccountDeviceList {

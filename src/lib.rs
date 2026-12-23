@@ -8,6 +8,7 @@ mod bound;
 mod debug;
 pub mod frame;
 pub mod identity;
+pub mod mls;
 pub mod voice;
 
 /// The generated messages of `proto/yapsta/v1/*.proto` (package `yapsta.v1`).
@@ -188,7 +189,7 @@ pub fn minor_of(body: &v1::envelope::Body) -> u32 {
 
 /// Each command kind's name for metrics labels (§ 6.13), at its
 /// [`command_kind_index`]: its field name in `Command.kind`.
-pub const COMMAND_KIND_NAMES: [&str; 91] = [
+pub const COMMAND_KIND_NAMES: [&str; 92] = [
     "get_space",
     "update_space",
     "set_space_icon",
@@ -280,6 +281,7 @@ pub const COMMAND_KIND_NAMES: [&str; 91] = [
     "ack_mls",
     "request_mls_rejoin",
     "reset_mls_group",
+    "replace_key_packages",
 ];
 
 /// A command kind's place in [`COMMAND_KIND_NAMES`]. Exhaustive, so a new
@@ -378,6 +380,7 @@ pub fn command_kind_index(kind: &v1::command::Kind) -> usize {
         Kind::AckMls(_) => 88,
         Kind::RequestMlsRejoin(_) => 89,
         Kind::ResetMlsGroup(_) => 90,
+        Kind::ReplaceKeyPackages(_) => 91,
     }
 }
 
@@ -486,7 +489,8 @@ pub fn command_minor(kind: &v1::command::Kind) -> u32 {
         | Kind::SubmitMlsCommit(_)
         | Kind::AckMls(_)
         | Kind::RequestMlsRejoin(_)
-        | Kind::ResetMlsGroup(_) => 11,
+        | Kind::ResetMlsGroup(_)
+        | Kind::ReplaceKeyPackages(_) => 11,
     }
 }
 

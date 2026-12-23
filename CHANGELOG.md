@@ -8,11 +8,27 @@ other release (README.md, Versioning).
 
 ## [Unreleased]
 
+### Added
+
+- `replace_key_packages` (command 92, `ReplaceKeyPackages`): the server drops
+  every KeyPackage it holds for the session's device and stores the given
+  ones instead, so a device that lost its MLS store gets rid of the stale
+  packages that claims kept handing out (#39). The KeyPackage rules of
+  PROTOCOL.md § 6.19 move to the new docs/KEY_PACKAGES.md. Additive within
+  minor 11: `MINOR_VERSION` stays 11, and an older server answers `INVALID`.
+- `mls`: the caps on a commit's proposals as constants, and
+  `commit_within_caps`.
+
 ### Changed
 
 - PROTOCOL.md § 6.18 "The relay": the reference relay is open, so operators
   set only `push_relay_url`; `push_relay_key` exists for relays that require
   one (Yapsta/server#657). Documents the existing behaviour; no wire change.
+- PROTOCOL.md § 6.19 "Commits": a commit may carry up to 640 proposals, of
+  which at most 64 are not Removes (it was 64 of any kind), so a group in
+  which more than 64 leaves lapse at once can still be committed to (#32).
+  The rules are in the new docs/MLS_COMMITS.md. No message changes; an older
+  server still refuses the larger commit.
 
 ## [1.11.7] - 2026-12-07
 

@@ -455,3 +455,14 @@ message ResetMlsGroup {
 message MlsGroupReset {
   uint64 account_id = 1;
 }
+
+// 92: every KeyPackage the server holds for this device, one-time and
+// last-resort, is dropped and these take their place, in one step: for a
+// device that lost its MLS store, whose packages there it can no longer use
+// (docs/KEY_PACKAGES.md "Replacing").
+message ReplaceKeyPackages {
+  // One-time ones, 0 to 100.
+  repeated bytes key_packages = 1;
+  // Required.
+  bytes last_resort = 2;
+}
